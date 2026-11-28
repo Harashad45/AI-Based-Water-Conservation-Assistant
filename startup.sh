@@ -3,7 +3,7 @@ set -e
 
 echo "=== Azure App Service Startup Initialized ==="
 
-# Navigate to site root if in Azure App Service
+# 1. Navigate to application directory
 if [ -d "/home/site/wwwroot" ]; then
     cd /home/site/wwwroot
 fi
@@ -11,15 +11,24 @@ fi
 export PYTHONUNBUFFERED=1
 export MLFLOW_TRACKING_URI="file:./mlruns"
 
-# Ensure dependencies are available
+# 2. Activate Azure App Service Python virtualenv if it exists
+if [ -f "/antenv/bin/activate" ]; then
+    echo "Activating /antenv virtualenv..."
+    source /antenv/bin/activate
+elif [ -f "/home/site/wwwroot/antenv/bin/activate" ]; then
+    echo "Activating /home/site/wwwroot/antenv virtualenv..."
+    source /home/site/wwwroot/antenv/bin/activate
+fi
+
+# 3. Verify or install dependencies
 if ! python -c "import streamlit" 2>/dev/null; then
-    echo "Streamlit not found in current environment. Installing requirements..."
+    echo "Streamlit not found. Installing dependencies from requirements.txt..."
     python -m pip install --no-cache-dir -r requirements.txt
 fi
 
-# Determine port (Azure App Service sets $PORT, default to 8000)
+# 4. Determine port (default to 8000 for Azure App Service)
 APP_PORT="${PORT:-8000}"
-echo "Binding Streamlit to port: $APP_PORT"
+echo "Starting Streamlit on port: $APP_PORT"
 
 exec python -m streamlit run src/app.py \
     --server.port "$APP_PORT" \
