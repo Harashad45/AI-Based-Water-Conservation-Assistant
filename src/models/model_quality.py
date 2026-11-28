@@ -492,7 +492,7 @@ class ModelQualityEvaluator:
         dec = evaluation_result["acceptance_decision"]
 
         md_content = f"""# Model Quality Evaluation & Acceptance Report
-## KRS Dam Inflow Forecasting — Phase 2, Step 1
+## KRS Dam Inflow Forecasting — Operational Quality Audit
 
 **Evaluation Timestamp:** `{evaluation_result['evaluation_timestamp']}`  
 **Model Identifier:** `{evaluation_result['model_identifier']}`  
@@ -519,7 +519,7 @@ class ModelQualityEvaluator:
 | **Input/Output Robustness** | Stress & Malformed Inputs | 100% Graceful Handling | **{robust['passed_count']}/{robust['total_robustness_tests']} tests passed** | **PASS** |
 | **Artifact & Metadata Parity** | Cryptographic & Schema Audit | SHA256, steps, features match | **100% verified** | **PASS** |
 
-### Operational Conditions for Step 2:
+### Operational Acceptance Conditions:
 {chr(10).join(f"- {c}" for c in dec['operational_conditions'])}
 
 ---
@@ -592,9 +592,9 @@ Evaluated on identical held-out test observations ($N=658$ calendar days without
 
 ---
 
-## 7. Recommendation for Step 2
+## 7. Operational Acceptance Recommendation
 
-**Proceed to Step 2 (MLflow Model Registry): YES (CONDITIONAL).**  
+**Model Registry Acceptance: APPROVED (CONDITIONAL).**  
 The model is hydrologically validated, statistically superior to naive persistence in RMSE and variance explained, robust to schema and numerical extremes, and cryptographically verified. Operational conditions regarding flat low-flow persistence parity and monsoon surge intervals are documented and ready to be enforced in registry staging.
 """
         with open(QUALITY_MD_PATH, "w", encoding="utf-8") as f:
@@ -663,7 +663,7 @@ The model is hydrologically validated, statistically superior to naive persisten
 
 
 def run_model_quality_audit() -> Dict[str, Any]:
-    """CLI / programmatic runner for Phase 2 Step 1 model quality evaluation."""
+    """CLI / programmatic runner for model quality and validation audit."""
     evaluator = ModelQualityEvaluator()
     result = evaluator.run_full_evaluation()
     evaluator.save_reports(result)
@@ -674,7 +674,7 @@ def run_model_quality_audit() -> Dict[str, Any]:
         json.dump(result, f, indent=2, default=str)
 
     print("\n=======================================================")
-    print("PHASE 2 - STEP 1: MODEL QUALITY EVALUATION COMPLETED")
+    print("MODEL QUALITY EVALUATION AUDIT COMPLETED")
     print(f"Acceptance Decision: {result['acceptance_decision']['status']}")
     print(f"Test RMSE: {result['overall_performance']['selected_model']['rmse']} cfs "
           f"(Improvement: +{result['overall_performance']['rmse_improvement_vs_persistence_pct']}%)")

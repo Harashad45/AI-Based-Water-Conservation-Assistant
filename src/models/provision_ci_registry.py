@@ -129,6 +129,47 @@ def ensure_ci_registry_provisioned(
     model_pipeline = joblib.load(joblib_path)
     mlflow.sklearn.save_model(model_pipeline, path=str(artifacts_dir))
 
+    # Populate professional MLflow artifact suite
+    try:
+        import pandas as pd
+        from src.models.mlflow_artifacts import create_run_artifact_bundle
+        from src.models.train import (
+            FEATURE_COLUMNS,
+            PROCESSED_DATA_PATH,
+            TARGET_COLUMN,
+            TEST_START_DATE,
+            VAL_START_DATE,
+        )
+        if PROCESSED_DATA_PATH.exists():
+            df_proc = pd.read_csv(PROCESSED_DATA_PATH)
+            df_proc["calendar_date"] = pd.to_datetime(df_proc["calendar_date"])
+            df_proc["calendar_date_str"] = df_proc["calendar_date"].dt.strftime("%Y-%m-%d")
+            valid = df_proc.dropna(subset=[TARGET_COLUMN, "inflow_lag_1"]).sort_values("calendar_date").reset_index(drop=True)
+            create_run_artifact_bundle(
+                output_dir=run_dir / "artifacts",
+                model=model_pipeline,
+                model_name="Tuned Random Forest",
+                algorithm="RandomForestRegressor",
+                model_type="learned",
+                hyperparameters=meta.get("hyperparameters", {}),
+                pipeline_steps=["SimpleImputer(median)", "RandomForestRegressor"],
+                features=FEATURE_COLUMNS,
+                target=TARGET_COLUMN,
+                df=valid,
+                train_mask=(valid["calendar_date_str"] < VAL_START_DATE).to_numpy(),
+                val_mask=((valid["calendar_date_str"] >= VAL_START_DATE) & (valid["calendar_date_str"] < TEST_START_DATE)).to_numpy(),
+                test_mask=(valid["calendar_date_str"] >= TEST_START_DATE).to_numpy(),
+                run_id=run_id,
+                experiment_name=exp_name,
+                val_metrics=meta.get("metrics", {}).get("validation", {}).get("selected_model"),
+                test_metrics=meta.get("metrics", {}).get("test", {}).get("selected_model"),
+                regimes_metrics=meta.get("metrics", {}).get("regimes_test"),
+                seasons_metrics=meta.get("metrics", {}).get("seasons_test"),
+                baseline_metrics={"persistence": meta.get("metrics", {}).get("test", {}).get("persistence")},
+            )
+    except Exception as e:
+        logger.warning("Could not bundle CI MLflow artifacts: %s", e)
+
     # 6. Register model version in registry
     register_production_candidate(
         model_name=REGISTERED_MODEL_NAME,

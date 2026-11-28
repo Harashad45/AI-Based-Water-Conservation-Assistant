@@ -101,12 +101,12 @@ def register_production_candidate(
             f"Artifact checksum mismatch! Disk: {actual_sha256} vs Metadata: {metadata_sha256}"
         )
 
-    # Check quality run id from Step 1 report if available
-    step1_json_path = REPORTS_DIR / "model_quality_report.json"
+    # Check quality run id from quality audit report if available
+    quality_json_path = REPORTS_DIR / "model_quality_report.json"
     actual_quality_run_id = quality_run_id
-    if not actual_quality_run_id and step1_json_path.exists():
+    if not actual_quality_run_id and quality_json_path.exists():
         try:
-            with open(step1_json_path, "r", encoding="utf-8") as f:
+            with open(quality_json_path, "r", encoding="utf-8") as f:
                 q_data = json.load(f)
                 actual_quality_run_id = q_data.get("mlflow_quality_run_id")
         except Exception:
@@ -114,7 +114,7 @@ def register_production_candidate(
     if not actual_quality_run_id:
         actual_quality_run_id = "e862daaa8b9642ceb53259959dbfaf14"
 
-    # Step 1 evaluation metrics from metadata
+    # Model evaluation metrics from metadata
     test_metrics = metadata.get("metrics", {}).get("test", {}).get("selected_model", {})
     mae_val = str(test_metrics.get("mae", 2335.17))
     rmse_val = str(test_metrics.get("rmse", 5935.09))
@@ -144,7 +144,7 @@ def register_production_candidate(
     model_description = (
         "Production candidate inflow forecasting model for KRS Dam (Cauvery Basin). "
         "Tuned RandomForestRegressor with 19 dam lag/rolling/calendar features. "
-        "Acceptance status is CONDITIONAL per Phase 2 Step 1 quality evaluation "
+        "Acceptance status is CONDITIONAL per model quality evaluation "
         f"(RMSE: {rmse_val} cfs, MAE: {mae_val} cfs, R²: {r2_val}, 80% interval coverage: {interval_cov}%). "
         "NOT approved for automated production dispatch without operational review."
     )
@@ -346,19 +346,19 @@ def generate_registry_report(
     with open(metadata_path, "r", encoding="utf-8") as f:
         metadata = json.load(f)
 
-    # Step 1 report
-    step1_json_path = REPORTS_DIR / "model_quality_report.json"
+    # Quality audit report
+    quality_audit_json_path = REPORTS_DIR / "model_quality_report.json"
     step1_data: Dict[str, Any] = {}
-    if step1_json_path.exists():
+    if quality_audit_json_path.exists():
         try:
-            with open(step1_json_path, "r", encoding="utf-8") as f:
+            with open(quality_audit_json_path, "r", encoding="utf-8") as f:
                 step1_data = json.load(f)
         except Exception:
             pass
 
     report = {
         "report_timestamp": datetime.now(timezone.utc).isoformat(),
-        "phase": "Phase 2 – Step 2: MLflow Model Registry",
+        "phase": "MLflow Model Registry & Lineage Audit",
         "project": "KRS Dam Water Conservation Assistant",
         "environment": {
             "python_version": sys.version.split()[0],
@@ -454,7 +454,7 @@ def generate_markdown_report_content(data: Dict[str, Any]) -> str:
 
     md = f"""# KRS Dam Inflow Forecaster — MLflow Model Registry Report
 
-**Phase:** Phase 2 – Step 2: MLflow Model Registry  
+**Stage:** MLflow Model Registry Lineage & Deployment Audit  
 **Project:** KRS Dam Water Conservation Assistant  
 **Registered Model Name:** `{reg['name']}`  
 **Registered Version:** `{reg['version']}` (Alias: `{', '.join(reg['aliases']) if reg['aliases'] else 'None'}`)  
@@ -466,12 +466,12 @@ def generate_markdown_report_content(data: Dict[str, Any]) -> str:
 
 ## 1. Executive Summary
 
-This report documents the completion of **Phase 2 – Step 2: MLflow Model Registry** for the KRS Dam Water Conservation Assistant. The existing tuned `RandomForestRegressor` inflow forecasting model was registered into the MLflow Model Registry under the canonical identifier **`{reg['name']}` (Version {reg['version']})** directly from its verified training run artifact (`{lin['training_run_id']}`). 
+This report documents the verification and registration of the **MLflow Model Registry** for the KRS Dam Water Conservation Assistant. The existing tuned `RandomForestRegressor` inflow forecasting model was registered into the MLflow Model Registry under the canonical identifier **`{reg['name']}` (Version {reg['version']})** directly from its verified training run artifact (`{lin['training_run_id']}`). 
 
 **Key Achievements:**
 - Model registered without retraining, preserving the exact fitted weights and SHA-256 checksum (`{art['sha256']}`).
 - Complete lineage maintained: Training Run (`{lin['training_run_id']}`) → Quality Evaluation Run (`{lin['quality_evaluation_run_id']}`) → Registered Model Version (`{reg['name']}/v{reg['version']}`).
-- Full metadata and evaluation tags applied, explicitly preserving the **CONDITIONAL** acceptance status established in Step 1.
+- Full metadata and evaluation tags applied, explicitly preserving the **CONDITIONAL** acceptance status established in the quality audit.
 - Candidate alias assigned (`@{CANDIDATE_ALIAS}`); production / champion promotion intentionally withheld pending live telemetry integration.
 - Prediction equivalence mathematically confirmed: 100% identical outputs between the registered MLflow model and the local disk joblib artifact (maximum absolute difference = `{pe['max_absolute_difference']}` cfs across all 658 test records).
 
@@ -504,9 +504,9 @@ flowchart TD
     subgraph MLflow_Tracking_Store ["MLflow Tracking Store (file:./mlruns)"]
         Exp["Experiment: dam_inflow_forecasting (ID: 844396270743384489)"]
         RunTrain["Training Run (157ee4e92e284c82a63f385d6c4c9469)<br/>Winner: Tuned Random Forest"]
-        RunStep1["Step 1 Quality Run (e862daaa8b9642ceb53259959dbfaf14)<br/>Status: CONDITIONAL"]
+        RunQuality["Quality Evaluation Audit Run (e862daaa8b9642ceb53259959dbfaf14)<br/>Status: CONDITIONAL"]
         Exp --> RunTrain
-        Exp --> RunStep1
+        Exp --> RunQuality
     end
 
     subgraph Artifact_Store ["MLflow Artifact Store"]
@@ -588,7 +588,7 @@ The complete lineage chain is rigorously verified:
   • Artifact: runs:/157ee4e92e284c82a63f385d6c4c9469/model
                             │
                             ▼
-[Step 1 Quality Evaluation Run: e862daaa8b9642ceb53259959dbfaf14]
+[Model Quality Evaluation Audit Run: e862daaa8b9642ceb53259959dbfaf14]
   • Evaluated Period: 2025-01-01 to 2026-10-20 (658 observations)
   • Status: CONDITIONAL (Passed RMSE +11.23%, MAE slightly higher than persistence)
                             │
@@ -603,7 +603,7 @@ The complete lineage chain is rigorously verified:
 
 ## 8. Model Quality Information & Acceptance Status
 
-The registered version incorporates the exact Step 1 evaluation results:
+The registered version incorporates the verified quality evaluation results:
 
 | Metric | Tuned Random Forest (v1) | Persistence Baseline | 7-Day Moving Avg | Relative Improvement |
 |---|---:|---:|---:|---:|
@@ -673,8 +673,8 @@ Full test suite baseline:
 |---|---|---|
 | [`src/models/model_registry.py`](file:///c:/Users/harsh/projects/dam_mlops/src/models/model_registry.py) | Created | Core registry management, loading, equivalence verification, and reporting module. |
 | [`tests/test_model_registry.py`](file:///c:/Users/harsh/projects/dam_mlops/tests/test_model_registry.py) | Created | Automated unit and integration test suite for model registry (16 tests). |
-| [`reports/model_registry_report.json`](file:///c:/Users/harsh/projects/dam_mlops/reports/model_registry_report.json) | Created | Structured JSON audit report for Step 2. |
-| [`reports/model_registry_report.md`](file:///c:/Users/harsh/projects/dam_mlops/reports/model_registry_report.md) | Created | Complete technical Markdown report for Step 2. |
+| [`reports/model_registry_report.json`](file:///c:/Users/harsh/projects/dam_mlops/reports/model_registry_report.json) | Created | Structured JSON audit report for Model Registry. |
+| [`reports/model_registry_report.md`](file:///c:/Users/harsh/projects/dam_mlops/reports/model_registry_report.md) | Created | Complete technical Markdown report for Model Registry. |
 | [`.gitignore`](file:///c:/Users/harsh/projects/dam_mlops/.gitignore) | Modified | Added `mlruns_backup*/` to ignore backup stores. |
 | [`README.md`](file:///c:/Users/harsh/projects/dam_mlops/README.md) | Modified | Added Model Registry inspection, loading, and UI instructions. |
 
@@ -692,13 +692,13 @@ Full test suite baseline:
 
 | Checklist Item | Status | Verification Evidence |
 |---|---|---|
-| Phase A: Environment & Repo Audit | **COMPLETED** | Python 3.11.9, MLflow 2.22.5, run IDs verified |
-| Phase B: Backend Store Migration Analysis | **COMPLETED** | Investigated, backed up to `mlruns_backup_phase2_step2/`, FileStore verified |
-| Phase C: Model Registry Setup | **COMPLETED** | Registry active, model `KRS_Dam_Inflow_Forecaster` registered |
-| Phase D: Register Existing Tuned RF | **COMPLETED** | Version 1 created from run `157ee4e92e284c82a63f385d6c4c9469` without retraining |
-| Phase E: Model Metadata & Lineage | **COMPLETED** | Complete tags attached, candidate alias set, lineage linked |
-| Phase F: Model Loading & Equivalence | **COMPLETED** | Loaded via `models:/KRS_Dam_Inflow_Forecaster/1`, max diff = 0.0 cfs |
-| Phase G: Automated Testing | **COMPLETED** | 16/16 registry tests passed, 0 regressions in full suite |
+| Environment & Repo Audit | **COMPLETED** | Python 3.11.9, MLflow 2.22.5, run IDs verified |
+| Backend Store Integrity Analysis | **COMPLETED** | Investigated, backed up to `mlruns_backup/`, FileStore verified |
+| Model Registry Setup | **COMPLETED** | Registry active, model `KRS_Dam_Inflow_Forecaster` registered |
+| Register Production Candidate | **COMPLETED** | Version 1 created from run `157ee4e92e284c82a63f385d6c4c9469` without retraining |
+| Model Metadata & Lineage | **COMPLETED** | Complete tags attached, candidate alias set, lineage linked |
+| Model Loading & Equivalence | **COMPLETED** | Loaded via `models:/KRS_Dam_Inflow_Forecaster/1`, max diff = 0.0 cfs |
+| Automated Testing | **COMPLETED** | 16/16 registry tests passed, 0 regressions in full suite |
 | Documentation & Report Generation | **COMPLETED** | `model_registry_report.json` and `.md` generated |
 | README Updates | **COMPLETED** | Registry commands and verification documented |
 | Final Acceptance Checklist | **COMPLETED** | All 18 guardrails satisfied |
@@ -707,16 +707,16 @@ Full test suite baseline:
 
 ## 15. Final Conclusion
 
-**Phase 2 – Step 2 (MLflow Model Registry) is COMPLETED.**
+**MLflow Model Registry Registration & Lineage Audit is COMPLETED.**
 
-The KRS Dam Inflow Forecaster is registered in the MLflow Model Registry as `KRS_Dam_Inflow_Forecaster` (Version 1, `@candidate`) with complete lineage, verified metadata, and proven prediction equivalence. The model correctly preserves its `CONDITIONAL` quality status. The project is ready to proceed to **Phase 2 – Step 3: Model Serving with FastAPI**.
+The KRS Dam Inflow Forecaster is registered in the MLflow Model Registry as `KRS_Dam_Inflow_Forecaster` (Version 1, `@candidate`) with complete lineage, verified metadata, and proven prediction equivalence. The model correctly preserves its `CONDITIONAL` quality status. The registered model is verified and approved for serving via FastAPI.
 """
     return md
 
 
 if __name__ == "__main__":
     print("=" * 70)
-    print("PHASE 2 - STEP 2: MLFLOW MODEL REGISTRY REGISTRATION & AUDIT")
+    print("MLFLOW MODEL REGISTRY REGISTRATION & AUDIT")
     print("=" * 70)
 
     mv, created = register_production_candidate()

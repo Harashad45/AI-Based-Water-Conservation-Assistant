@@ -163,7 +163,7 @@ class InflowPredictionResponse(BaseModel):
     model_name: str = Field("KRS_Dam_Inflow_Forecaster", description="Registered model name in MLflow.")
     model_version: int = Field(1, description="Registered model version number.")
     model_alias: Optional[str] = Field("candidate", description="Assigned model version alias.")
-    quality_status: str = Field("CONDITIONAL", description="Quality acceptance status from Step 1 evaluation.")
+    quality_status: str = Field("CONDITIONAL", description="Quality acceptance status from model validation audit.")
     deployment_approved: bool = Field(False, description="Whether model is approved for automated production dispatch.")
     prediction_timestamp: str = Field(..., description="ISO 8601 UTC timestamp of inference execution.")
     disclaimer: str = Field(ADVISORY_DISCLAIMER, description="Advisory disclaimer.")

@@ -32,6 +32,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from src.data.generate_tracking_figure import generate_tracking_figure
+from src.models.mlflow_artifacts import create_run_artifact_bundle
 
 # Prevent Loky warning on Windows subprocess
 os.environ["LOKY_MAX_CPU_COUNT"] = str(os.cpu_count() or 4)
@@ -302,7 +303,7 @@ def train_and_evaluate(
     residual_q90 = float(np.percentile(val_residuals, 90))
 
     # -------------------------------------------------------------
-    # 4. FINAL TEST EVALUATION (TOUCHED ONCE ON HELD-OUT TEST PERIOD)
+   # 4. FINAL TEST EVALUATION (TOUCHED ONCE ON HELD-OUT TEST PERIOD)
     # -------------------------------------------------------------
     test_pred_persistence = test_df["inflow_lag_1"].to_numpy()
     test_metrics_persistence = evaluate_predictions(y_test, test_pred_persistence)
@@ -487,6 +488,38 @@ def train_and_evaluate(
         mlflow.log_artifact(str(COMPARISON_CSV_PATH))
         mlflow.sklearn.log_model(selected_pipeline, artifact_path="model")
 
+        # Generate & log professional research-grade MLflow artifact suite
+        try:
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmp_art_dir:
+                tmp_dir_path = Path(tmp_art_dir)
+                full_combined_df = pd.concat([train_df, val_df, test_df], ignore_index=True)
+                create_run_artifact_bundle(
+                    output_dir=tmp_dir_path,
+                    model=selected_pipeline,
+                    model_name=winning_model_name,
+                    algorithm="RandomForestRegressor",
+                    model_type="learned",
+                    hyperparameters=rf_tuned_params,
+                    pipeline_steps=["SimpleImputer(median)", "RandomForestRegressor"],
+                    features=FEATURE_COLUMNS,
+                    target=TARGET_COLUMN,
+                    df=full_combined_df,
+                    train_mask=(full_combined_df["calendar_date_str"] < VAL_START_DATE).to_numpy(),
+                    val_mask=((full_combined_df["calendar_date_str"] >= VAL_START_DATE) & (full_combined_df["calendar_date_str"] < TEST_START_DATE)).to_numpy(),
+                    test_mask=(full_combined_df["calendar_date_str"] >= TEST_START_DATE).to_numpy(),
+                    run_id=run.info.run_id,
+                    experiment_name=EXPERIMENT_NAME,
+                    val_metrics=winning_val_metrics,
+                    test_metrics=test_metrics_rf,
+                    regimes_metrics=test_regimes,
+                    seasons_metrics=test_seasons,
+                    baseline_metrics={"persistence": test_metrics_persistence},
+                )
+                mlflow.log_artifacts(str(tmp_dir_path))
+        except Exception as e:
+            print(f"Warning: could not generate professional MLflow artifacts: {e}")
+
         # Generate & log tracking figure + EDA figures to MLflow Artifacts
         try:
             tracking_fig = generate_tracking_figure()
@@ -574,7 +607,7 @@ def train_and_evaluate(
 def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) -> None:
     """Generate comprehensive Phase 1 model evaluation report artifact."""
     lines = [
-        "# Phase 1 Model Improvement & Evaluation Report: K.R.Sagara Inflow Forecaster",
+        "# Model Evaluation & Operational Inflow Forecasting Report: K.R.Sagara Reservoir",
         "",
         "## 1. Executive Summary & Provenance",
         "",
@@ -584,7 +617,7 @@ def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) 
         f"- **MLflow Experiment / Run ID:** `{metadata['mlflow']['experiment_name']}` / `{metadata['mlflow']['run_id']}`",
         f"- **Number of Operational Features:** {metadata['feature_count']} features (100% backward-looking, zero target leakage)",
         "",
-        "### Chronological Partitioning (Step 1)",
+        "### Chronological Partitioning Protocol",
         "",
         "| Partition | Date Range | Calendar Days | Observations | Purpose |",
         "|---|---|---|---|---|",
@@ -594,7 +627,7 @@ def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) 
         "",
         "---",
         "",
-        "## 2. Multi-Model Validation Benchmarking (Step 3 & 4)",
+        "## 2. Multi-Candidate Model Benchmarking and Selection",
         "",
         "All candidates were trained strictly on pre-2023 data and evaluated across identical validation dates (2023-01-01 to 2024-12-31):",
         "",
@@ -612,7 +645,7 @@ def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) 
         "",
         "---",
         "",
-        "## 3. Final Held-Out Test Evaluation (Step 4)",
+        "## 3. Out-of-Sample Test Evaluation & Generalization",
         "",
         "Evaluated once on untouched test data (2025-01-01 to 2026-10-20):",
         "",
@@ -624,7 +657,7 @@ def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) 
         "",
         "---",
         "",
-        "## 4. Performance Slicing Across Flow Regimes & Seasons (Step 6)",
+        "## 4. Hydrological Regime and Seasonal Performance Analysis",
         "",
         "### By Inflow Regime (Validation Set)",
         "",
@@ -650,7 +683,7 @@ def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) 
         "",
         "---",
         "",
-        "## 5. Feature Availability & Leakage Prevention Audit (Step 2)",
+        "## 5. Operational Feature Availability and Data Leakage Audit",
         "",
         "| Feature Name | Source Variable | Temporal Transformation | Availability Rationale | Classification |",
         "|---|---|---|---|---|",
@@ -676,7 +709,7 @@ def generate_evaluation_report(metadata: Dict[str, Any], df_comp: pd.DataFrame) 
         "",
         "---",
         "",
-        "## 6. Uncertainty Intervals & Domain Boundaries (Step 8)",
+        "## 6. Empirical Prediction Intervals and Hydrological Domain Boundaries",
         "",
         f"- **Empirical 80% Residual Interval:** `[{metadata['uncertainty_intervals_cusecs']['residual_quantile_10']} cfs, +{metadata['uncertainty_intervals_cusecs']['residual_quantile_90']} cfs]`",
         f"- **Historical Inflow Envelope:** `[{metadata['domain_boundaries']['historical_min_inflow_cusecs']} cfs, {metadata['domain_boundaries']['historical_max_inflow_cusecs']:,} cfs]`",

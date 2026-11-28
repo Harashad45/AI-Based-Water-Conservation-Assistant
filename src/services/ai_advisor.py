@@ -274,7 +274,7 @@ def generate_ai_conservation_briefing(
         "2. Shortage Risk & Trend Assessment\n"
         "3. Water Balance & Statistical Flow Review (with leakage disclaimer)\n"
         "4. Explainable Conservation Actions & Scenario Benefits\n"
-        "5. Engineering Limitations & Monitoring Next Steps"
+        "5. Engineering Limitations & Operational Monitoring Protocol"
     )
 
     try:

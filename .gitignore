@@ -46,3 +46,10 @@ data/raw/rainfall/
 
 # Large intermediate rainfall candidate dataset
 data/interim/krs_rainfall_candidates.csv
+
+# Render deployment artifacts for rainfall integration
+!data/processed/krs_daily_rainfall.csv
+!reports/rainfall_enhanced_model_metrics.csv
+!models/rainfall_enhanced/
+!models/rainfall_enhanced/*.joblib
+!models/rainfall_enhanced/*.json

@@ -1,0 +1,79 @@
+{
+  "target": "target_inflow_next_day_cusecs",
+  "dataset_path": "data\\interim\\krs_dam_rainfall_merged.csv",
+  "dataset_sha256": "7a2851a97229487c46149e49cc520f5de7aa0f5c83f2492ff9431adc63130a53",
+  "requested_date_ranges": {
+    "train": {
+      "start": "1990-01-01",
+      "end": "2022-12-31"
+    },
+    "validation": {
+      "start": "2023-01-01",
+      "end": "2024-12-31"
+    },
+    "test": {
+      "start": "2025-01-01",
+      "end": "2025-12-31"
+    }
+  },
+  "actual_date_ranges": {
+    "train": {
+      "start": "1990-01-02",
+      "end": "2022-12-31"
+    },
+    "validation": {
+      "start": "2023-01-01",
+      "end": "2024-12-31"
+    },
+    "test": {
+      "start": "2025-01-01",
+      "end": "2025-12-31"
+    }
+  },
+  "sample_counts": {
+    "train": 12035,
+    "validation": 731,
+    "test": 365
+  },
+  "rainfall_source_end_date": "2025-12-31",
+  "rainfall_missing_value_counts": {
+    "rainfall_mm_lag_1": 0,
+    "rainfall_mm_sum_3d": 2,
+    "rainfall_mm_sum_7d": 6,
+    "rainfall_stations_reporting_lag_1": 0,
+    "rainfall_station_coverage_lag_1": 0,
+    "rainfall_lag_1_available": 0,
+    "rainfall_window_3d_complete": 0,
+    "rainfall_window_7d_complete": 0
+  },
+  "training_timestamp_utc": "2026-11-02T17:25:52.613761+00:00",
+  "model_name": "7-Day Moving Average",
+  "algorithm": "inflow_roll_mean_7_fallback_inflow_lag_1",
+  "model_type": "rule-based",
+  "input_feature_names": [
+    "inflow_roll_mean_7",
+    "inflow_lag_1"
+  ],
+  "feature_count": 2,
+  "rainfall_features_used": false,
+  "training_sample_count": 12035,
+  "hyperparameters": {
+    "forecast_rule": "inflow_roll_mean_7_fallback_inflow_lag_1"
+  },
+  "missing_data_handling": "No rainfall inputs or rainfall imputation. Uses the original rule; rolling mean and seasonal median fall back to inflow_lag_1 as in the original implementation.",
+  "metrics": {
+    "validation": {
+      "sample_count": 731,
+      "mae": 2738.3681844830953,
+      "rmse": 8693.523456246772,
+      "r2": 0.5105181859040031
+    },
+    "test": {
+      "sample_count": 365,
+      "mae": 4211.908414872798,
+      "rmse": 9318.67160011717,
+      "r2": 0.31890783903814357
+    }
+  },
+  "artifact_path": "C:\\Users\\harshad\\Downloads\\dam_water_Conservation_assistant\\models\\rainfall_enhanced\\rainfall_7day_moving_average_v1.joblib"
+}

@@ -1,0 +1,15 @@
+model_name,model_type,algorithm,split,sample_count,mae,rmse,r2,feature_count,rainfall_features_used
+Persistence,rule-based,persistence_t_minus_1,validation,731,2186.4049247606017,8210.69448833947,0.5633789336364836,1,False
+Persistence,rule-based,persistence_t_minus_1,test,365,3324.531506849315,8611.801152194093,0.4183176924903944,1,False
+7-Day Moving Average,rule-based,inflow_roll_mean_7_fallback_inflow_lag_1,validation,731,2738.3681844830953,8693.523456246772,0.5105181859040031,2,False
+7-Day Moving Average,rule-based,inflow_roll_mean_7_fallback_inflow_lag_1,test,365,4211.908414872798,9318.67160011717,0.31890783903814357,2,False
+Seasonal Naive,rule-based,day_of_year_training_target_median_fallback_inflow_lag_1,validation,731,3421.580711354309,11290.65861652322,0.17437382494185205,2,False
+Seasonal Naive,rule-based,day_of_year_training_target_median_fallback_inflow_lag_1,test,365,4853.780821917808,10917.416589327877,0.06515925498396624,2,False
+Ridge Regression,learned,Ridge Regression,validation,731,2168.7529429516867,6828.696356478464,0.6979905696061612,27,True
+Ridge Regression,learned,Ridge Regression,test,365,2810.7231907559903,6567.136653861447,0.6617405216410526,27,True
+Random Forest,learned,Random Forest,validation,731,1676.1195192649993,5676.537737328641,0.7913050408484074,27,True
+Random Forest,learned,Random Forest,test,365,2780.2200820996,6344.8177551573435,0.6842552252495202,27,True
+Tuned Random Forest,learned,Tuned Random Forest,validation,731,1692.1770151082667,5782.8801640919955,0.7834125511301427,27,True
+Tuned Random Forest,learned,Tuned Random Forest,test,365,2601.2481993110746,5934.023058788569,0.7238173916073687,27,True
+HistGradientBoosting,learned,HistGradientBoosting,validation,731,1894.5193175195664,6412.374036692605,0.7336929924814987,27,True
+HistGradientBoosting,learned,HistGradientBoosting,test,365,2706.5525135789235,6091.761858595568,0.7089392108051831,27,True

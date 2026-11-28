@@ -336,6 +336,56 @@ def _log_entry(
             Path(__file__).resolve(),
         ):
             mlflow.log_artifact(str(script), artifact_path="code")
+
+        # Generate and log professional research-grade MLflow artifact suite
+        try:
+            import tempfile
+            import joblib
+            from src.models.mlflow_artifacts import create_run_artifact_bundle
+            from src.models.train_rainfall import _read_and_validate_dataset, LEARNED_FEATURE_COLUMNS
+            from src.models.train import FEATURE_COLUMNS, TARGET_COLUMN
+
+            df_valid, _ = _read_and_validate_dataset()
+            df_copy = df_valid.copy()
+            df_copy["calendar_date_str"] = df_copy["calendar_date"].dt.strftime("%Y-%m-%d")
+
+            m_type = entry["metadata"].get("model_type", "learned")
+            model_feats = list(LEARNED_FEATURE_COLUMNS) if m_type == "learned" else ["inflow_lag_1"]
+            if entry["model_name"] == "7-Day Moving Average":
+                model_feats = ["inflow_roll_mean_7", "inflow_lag_1"]
+            elif entry["model_name"] == "Seasonal Naive":
+                model_feats = ["day_of_year", "inflow_lag_1"]
+
+            loaded_model = None
+            if entry["artifact_path"].exists():
+                try:
+                    loaded_model = joblib.load(entry["artifact_path"])
+                except Exception:
+                    pass
+
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_p = Path(tmp_dir)
+                create_run_artifact_bundle(
+                    output_dir=tmp_p,
+                    model=loaded_model or entry["model_name"],
+                    model_name=entry["model_name"],
+                    algorithm=entry["metadata"].get("algorithm", entry["model_name"]),
+                    model_type=m_type,
+                    hyperparameters=entry["metadata"].get("hyperparameters", {}),
+                    pipeline_steps=entry["metadata"].get("pipeline_steps", [entry["model_name"]]),
+                    features=model_feats,
+                    target=TARGET_COLUMN,
+                    df=df_copy,
+                    train_mask=(df_copy["calendar_date_str"] <= "2022-12-31").to_numpy(),
+                    val_mask=((df_copy["calendar_date_str"] >= "2023-01-01") & (df_copy["calendar_date_str"] <= "2024-12-31")).to_numpy(),
+                    test_mask=((df_copy["calendar_date_str"] >= "2025-01-01") & (df_copy["calendar_date_str"] <= "2025-12-31")).to_numpy(),
+                    run_id=active_run.info.run_id,
+                    experiment_name=EXPERIMENT_NAME,
+                )
+                mlflow.log_artifacts(str(tmp_p))
+        except Exception:
+            pass
+
         for key, value in entry["code_hashes"].items():
             mlflow.set_tag(key, value)
         if entry["git_revision"]:
