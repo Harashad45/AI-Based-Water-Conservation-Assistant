@@ -71,6 +71,17 @@ st.set_page_config(
 )
 
 
+def safe_dataframe(data: Any, **kwargs: Any) -> None:
+    """Safely display a dataframe using st.dataframe, falling back to st.table on pyarrow error."""
+    try:
+        st.dataframe(data, **kwargs)
+    except Exception:
+        try:
+            st.table(data)
+        except Exception:
+            st.write(data)
+
+
 @st.cache_data
 def load_processed_data() -> pd.DataFrame:
     """Load cached processed data."""
@@ -604,7 +615,7 @@ def main() -> None:
         if WATER_BALANCE_AUDIT_PATH.exists():
             audit_df = pd.read_csv(WATER_BALANCE_AUDIT_PATH)
             st.write(f"- Total Evaluated Intervals: `{len(audit_df):,}`")
-            st.dataframe(audit_df["status"].value_counts().reset_index().rename(columns={"index": "Status", "count": "Interval Count"}), use_container_width=True)
+            safe_dataframe(audit_df["status"].value_counts().reset_index().rename(columns={"index": "Status", "count": "Interval Count"}), use_container_width=True)
 
             st.markdown("#### Recent 90 Days Diagnostic Discrepancy (Excluding Evaporation)")
             audit_tail = audit_df.tail(90).copy()
@@ -708,7 +719,7 @@ def main() -> None:
         st.markdown("#### 1. Unit Conversion Validation Summary")
         if CONVERSION_REPORT_PATH.exists():
             conv_df = pd.read_csv(CONVERSION_REPORT_PATH)
-            st.dataframe(conv_df[["flow_type", "correlation", "validation_status", "engineering_note"]], use_container_width=True)
+            safe_dataframe(conv_df[["flow_type", "correlation", "validation_status", "engineering_note"]], use_container_width=True)
 
         st.markdown("---")
         st.markdown("#### 2. Model Evaluation Benchmarks (Chronological Held-Out Test Split)")
@@ -834,7 +845,7 @@ def main() -> None:
                 }
                 for a in flow_anomalies
             ]
-            st.dataframe(pd.DataFrame(anom_data), use_container_width=True)
+            safe_dataframe(pd.DataFrame(anom_data), use_container_width=True)
         else:
             st.success("No statistical flow anomalies detected in the trailing observation window.")
 
@@ -1007,7 +1018,7 @@ def main() -> None:
                                 ),
                             })
 
-                        st.dataframe(
+                        safe_dataframe(
                             pd.DataFrame(sc_table),
                             use_container_width=True,
                         )
@@ -1290,7 +1301,7 @@ def main() -> None:
                     tbl["rmse"] = tbl["rmse"].apply(lambda v: f"{v:,.2f}")
                     tbl["r2"] = tbl["r2"].apply(lambda v: f"{v:.4f}")
                     tbl.columns = [c.replace("_", " ").title() for c in avail_cols]
-                    st.dataframe(tbl, use_container_width=True, hide_index=True)
+                    safe_dataframe(tbl, use_container_width=True, hide_index=True)
                 else:
                     st.info("No candidate models match the selected filter criteria.")
 
