@@ -46,7 +46,9 @@ echo "Starting Streamlit on port $PORT..."
 streamlit run src/app.py \
   --server.port "$PORT" \
   --server.address 0.0.0.0 \
-  --server.headless true &
+  --server.headless true \
+  --server.enableCORS false \
+  --server.enableXsrfProtection false &
 STREAMLIT_PID=$!
 
 wait "$STREAMLIT_PID"

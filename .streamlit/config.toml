@@ -1,10 +1,12 @@
-# Streamlit Render Configuration
 [server]
-port = 10000
+port = 8000
 headless = true
 enableCORS = false
 enableXsrfProtection = false
 address = "0.0.0.0"
+
+[browser]
+gatherUsageStats = false
 
 [theme]
 primaryColor = "#0d9488"
