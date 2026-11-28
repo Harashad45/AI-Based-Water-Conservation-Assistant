@@ -16,10 +16,14 @@ from typing import Any, Optional
 
 import joblib
 
-# Ensure project root is in sys.path so 'import src...' works when running via streamlit run
+# Ensure project root is in sys.path and current working directory
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+try:
+    os.chdir(PROJECT_ROOT)
+except Exception:
+    pass
 
 import numpy as np
 import pandas as pd
@@ -51,16 +55,16 @@ from src.services.ai_advisor import (
 )
 from src.data.rainfall_features import build_rainfall_features
 
-PROCESSED_DATA_PATH = Path("data/processed/krs_dam_processed.csv")
-RAW_DATA_PATH = Path("data/raw/krs_dam_dataset.csv")
-MODEL_PATH = Path("models/inflow_forecaster.joblib")
-METADATA_PATH = Path("models/model_metadata.json")
-CONVERSION_REPORT_PATH = Path("reports/unit_conversion_validation.csv")
-WATER_BALANCE_AUDIT_PATH = Path("reports/water_balance_audit.csv")
+PROCESSED_DATA_PATH = PROJECT_ROOT / "data/processed/krs_dam_processed.csv"
+RAW_DATA_PATH = PROJECT_ROOT / "data/raw/krs_dam_dataset.csv"
+MODEL_PATH = PROJECT_ROOT / "models/inflow_forecaster.joblib"
+METADATA_PATH = PROJECT_ROOT / "models/model_metadata.json"
+CONVERSION_REPORT_PATH = PROJECT_ROOT / "reports/unit_conversion_validation.csv"
+WATER_BALANCE_AUDIT_PATH = PROJECT_ROOT / "reports/water_balance_audit.csv"
 
-RAINFALL_DATA_PATH = Path("data/processed/krs_daily_rainfall.csv")
-RAINFALL_METRICS_PATH = Path("reports/rainfall_enhanced_model_metrics.csv")
-RAINFALL_MODEL_DIR = Path("models/rainfall_enhanced")
+RAINFALL_DATA_PATH = PROJECT_ROOT / "data/processed/krs_daily_rainfall.csv"
+RAINFALL_METRICS_PATH = PROJECT_ROOT / "reports/rainfall_enhanced_model_metrics.csv"
+RAINFALL_MODEL_DIR = PROJECT_ROOT / "models/rainfall_enhanced"
 RAINFALL_MODEL_PATH = RAINFALL_MODEL_DIR / "rainfall_tuned_random_forest_v1.joblib"
 RAINFALL_METADATA_PATH = RAINFALL_MODEL_DIR / "rainfall_tuned_random_forest_v1.json"
 
@@ -243,16 +247,49 @@ def main() -> None:
             "Data source: Historical Archive &middot; Live telemetry: Not configured (research prototype)."
         )
 
-    # Initialize model forecast safely before tab rendering (FastAPI serving microservice with local fallback)
+    # Initialize model forecast safely before tab rendering (FastAPI serving microservice with resilient in-memory fallback)
     forecast_res = None
     try:
         forecast_res = get_inflow_forecast(df, forecaster=forecaster)
     except Exception:
-        if forecaster:
-            try:
-                forecast_res = forecaster.predict_latest_from_processed(PROCESSED_DATA_PATH)
-            except Exception:
-                forecast_res = None
+        forecast_res = None
+
+    # Resilient in-memory fallback: predict directly from loaded dataframe and forecaster without requiring external network or disk calls
+    if forecast_res is None and forecaster is not None and not df.empty:
+        try:
+            latest_row = df.iloc[[-1]]
+            preds, lowers, uppers = forecaster.predict_with_interval(latest_row)
+            pred_val = float(preds[0])
+            lower_val = float(lowers[0])
+            upper_val = float(uppers[0])
+            obs_date_str = str(latest_row["calendar_date"].values[0]) if "calendar_date" in latest_row else "Unknown"
+            latest_inflow = float(latest_row["inflow_cusecs"].values[0]) if "inflow_cusecs" in latest_row else 0.0
+            freshness_info = forecaster.evaluate_freshness(obs_date_str)
+            forecast_res = {
+                "forecast_horizon": "1 Day Ahead",
+                "latest_observed_date": obs_date_str,
+                "latest_observed_inflow_cusecs": latest_inflow,
+                "forecast_origin_date": freshness_info.get("forecast_origin_date", obs_date_str),
+                "forecast_target_date": freshness_info.get("target_date", obs_date_str),
+                "forecast_inflow_cusecs": round(pred_val, 2),
+                "interval_lower_cusecs": round(lower_val, 2),
+                "interval_upper_cusecs": round(upper_val, 2),
+                "confidence_level": "80% Empirical Residual Interval",
+                "persistence_baseline_cusecs": round(latest_inflow, 2),
+                "domain_warnings": forecaster.check_input_domain(latest_row),
+                "freshness_status": freshness_info.get("freshness_status", "CURRENT"),
+                "data_age_days": freshness_info.get("data_age_days", 0),
+                "is_stale": freshness_info.get("is_stale", False),
+                "freshness_note": freshness_info.get("freshness_note", ""),
+                "model_type": forecaster.metadata.get("model_type", "Tuned Random Forest Regressor") if forecaster.metadata else "Tuned Random Forest Regressor",
+                "features_used": forecaster.feature_columns,
+                "inference_source": "Local Model Artifact (models/inflow_forecaster.joblib)",
+                "backend_connected": False,
+                "quality_status": "CONDITIONAL",
+                "deployment_approved": False,
+            }
+        except Exception:
+            forecast_res = None
 
     tabs = st.tabs([
         "📊 Reservoir Overview",
