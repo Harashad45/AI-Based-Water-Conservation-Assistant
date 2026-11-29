@@ -218,7 +218,38 @@ def get_inflow_forecast(
         try:
             local_res = forecaster.predict_latest_from_processed()
         except Exception as exc:
-            logger.warning("Local forecaster failed — cannot produce fallback prediction: %s", exc)
+            logger.warning("Local forecaster predict_latest_from_processed failed, trying in-memory fallback: %s", exc)
+            if latest_row is not None and not latest_row.empty:
+                try:
+                    preds, lowers, uppers = forecaster.predict_with_interval(latest_row)
+                    pred_val = float(preds[0])
+                    lower_val = float(lowers[0])
+                    upper_val = float(uppers[0])
+                    latest_date = str(latest_row["calendar_date"].values[0]) if "calendar_date" in latest_row else "Unknown"
+                    latest_inflow = float(latest_row["inflow_cusecs"].values[0]) if "inflow_cusecs" in latest_row else 0.0
+                    warnings = forecaster.check_input_domain(latest_row)
+                    freshness_info = forecaster.evaluate_freshness(latest_date)
+                    local_res = {
+                        "forecast_horizon": "1 Day Ahead",
+                        "latest_observed_date": latest_date,
+                        "latest_observed_inflow_cusecs": latest_inflow,
+                        "forecast_origin_date": freshness_info.get("forecast_origin_date", latest_date),
+                        "forecast_target_date": freshness_info.get("target_date", latest_date),
+                        "forecast_inflow_cusecs": round(pred_val, 2),
+                        "interval_lower_cusecs": round(lower_val, 2),
+                        "interval_upper_cusecs": round(upper_val, 2),
+                        "confidence_level": "80% Empirical Residual Interval",
+                        "persistence_baseline_cusecs": round(latest_inflow, 2),
+                        "difference_from_baseline": round(pred_val - latest_inflow, 2),
+                        "model_type": forecaster.metadata.get("model_type", "RandomForestRegressor") if forecaster.metadata else "RandomForestRegressor",
+                        "domain_warnings": warnings,
+                        "data_age_days": freshness_info.get("data_age_days", 0),
+                        "is_stale": freshness_info.get("is_stale", False),
+                        "freshness_status": freshness_info.get("freshness_status", "CURRENT"),
+                        "freshness_note": freshness_info.get("freshness_note", ""),
+                    }
+                except Exception as inner_exc:
+                    logger.warning("Local forecaster in-memory fallback also failed: %s", inner_exc)
 
     # 2. Attempt FastAPI backend prediction
     backend_success = False

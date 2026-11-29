@@ -23,7 +23,9 @@ from src.models.train import (
     TARGET_COLUMN,
 )
 
-FRESHNESS_CONFIG_PATH = Path("config/freshness.yaml")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+DEFAULT_PROCESSED_PATH = PROJECT_ROOT / "data" / "processed" / "krs_dam_processed.csv"
+FRESHNESS_CONFIG_PATH = PROJECT_ROOT / "config" / "freshness.yaml"
 
 
 def load_freshness_policy(config_path: Path = FRESHNESS_CONFIG_PATH) -> Dict[str, Any]:
@@ -185,10 +187,14 @@ class InflowForecaster:
 
     def predict_latest_from_processed(
         self,
-        processed_path: Path = Path("data/processed/krs_dam_processed.csv"),
+        processed_path: Optional[Path] = None,
         current_date: Optional[Union[str, pd.Timestamp]] = None,
     ) -> Dict[str, Any]:
         """Predict inflow for the day following the most recent observation in processed dataset."""
+        if processed_path is None:
+            processed_path = DEFAULT_PROCESSED_PATH
+        if not Path(processed_path).exists():
+            processed_path = Path("data/processed/krs_dam_processed.csv")
         df = pd.read_csv(processed_path)
         latest_row = df.iloc[[-1]]
         latest_date = str(latest_row["calendar_date"].values[0])

@@ -86,6 +86,53 @@ def safe_dataframe(data: Any, **kwargs: Any) -> None:
             st.write(data)
 
 
+def safe_val(row_or_df: Any, col_name: str, default: Any = None) -> Any:
+    """Safely extract a scalar value from a Series, DataFrame, or dict."""
+    try:
+        if row_or_df is None:
+            return default
+        if hasattr(row_or_df, "columns") and col_name not in row_or_df.columns:
+            return default
+        if not hasattr(row_or_df, "columns") and hasattr(row_or_df, "index") and col_name not in row_or_df.index:
+            return default
+        if isinstance(row_or_df, dict) and col_name not in row_or_df:
+            return default
+        val = row_or_df[col_name]
+        if hasattr(val, "iloc"):
+            if len(val) == 0:
+                return default
+            val = val.iloc[0]
+        elif hasattr(val, "values") and hasattr(val, "__len__"):
+            if len(val) == 0:
+                return default
+            val = val.values[0]
+        if pd.isna(val):
+            return default
+        return val
+    except Exception:
+        return default
+
+
+def safe_float(val: Any, default: float = 0.0) -> float:
+    """Safely convert any scalar or 1-element Series/array to a native float."""
+    try:
+        if val is None or pd.isna(val):
+            return default
+        if hasattr(val, "item"):
+            return float(val.item())
+        if hasattr(val, "iloc"):
+            if len(val) == 0:
+                return default
+            return float(val.iloc[0])
+        if hasattr(val, "values") and hasattr(val, "__len__"):
+            if len(val) == 0:
+                return default
+            return float(val.values[0])
+        return float(val)
+    except Exception:
+        return default
+
+
 @st.cache_data
 def load_processed_data() -> pd.DataFrame:
     """Load cached processed data."""
@@ -225,9 +272,16 @@ def main() -> None:
         )
         return
 
-    # Dynamic observation date and freshness calculation
+    # Ensure dataset is sorted chronologically and columns are unique
+    if "calendar_date" in df.columns:
+        df["calendar_date"] = pd.to_datetime(df["calendar_date"])
+        df = df.sort_values("calendar_date").reset_index(drop=True)
+    if df.columns.duplicated().any():
+        df = df.loc[:, ~df.columns.duplicated()]
+
+    # Dynamic observation date and freshness calculation (scalar Series)
     latest_row = df.iloc[-1]
-    latest_date = latest_row["calendar_date"]
+    latest_date = pd.to_datetime(safe_val(latest_row, "calendar_date"))
     latest_date_str = latest_date.strftime("%Y-%m-%d")
 
     # Evaluate dynamic data freshness against today
@@ -257,13 +311,13 @@ def main() -> None:
     # Resilient in-memory fallback: predict directly from loaded dataframe and forecaster without requiring external network or disk calls
     if forecast_res is None and forecaster is not None and not df.empty:
         try:
-            latest_row = df.iloc[[-1]]
-            preds, lowers, uppers = forecaster.predict_with_interval(latest_row)
+            latest_row_df = df.iloc[[-1]]
+            preds, lowers, uppers = forecaster.predict_with_interval(latest_row_df)
             pred_val = float(preds[0])
             lower_val = float(lowers[0])
             upper_val = float(uppers[0])
-            obs_date_str = str(latest_row["calendar_date"].values[0]) if "calendar_date" in latest_row else "Unknown"
-            latest_inflow = float(latest_row["inflow_cusecs"].values[0]) if "inflow_cusecs" in latest_row else 0.0
+            obs_date_str = str(latest_date_str)
+            latest_inflow = safe_float(safe_val(latest_row, "inflow_cusecs"), 0.0)
             freshness_info = forecaster.evaluate_freshness(obs_date_str)
             forecast_res = {
                 "forecast_horizon": "1 Day Ahead",
@@ -276,7 +330,7 @@ def main() -> None:
                 "interval_upper_cusecs": round(upper_val, 2),
                 "confidence_level": "80% Empirical Residual Interval",
                 "persistence_baseline_cusecs": round(latest_inflow, 2),
-                "domain_warnings": forecaster.check_input_domain(latest_row),
+                "domain_warnings": forecaster.check_input_domain(latest_row_df),
                 "freshness_status": freshness_info.get("freshness_status", "CURRENT"),
                 "data_age_days": freshness_info.get("data_age_days", 0),
                 "is_stale": freshness_info.get("is_stale", False),
@@ -316,17 +370,18 @@ def main() -> None:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric(
             label="Live Storage Above Sill (TMC)",
-            value=f"{live_val:.2f} TMC" if live_val is not None else "N/A",
+            value=f"{safe_float(live_val):.2f} TMC" if live_val is not None and not pd.isna(live_val) else "N/A",
             help="Candidate canonical live water storage available above sill level",
         )
         c2.metric(
             label="Gross Capacity (TMC)",
-            value=f"{gross_val:.2f} TMC" if gross_val is not None else "N/A",
+            value=f"{safe_float(gross_val):.2f} TMC" if gross_val is not None and not pd.isna(gross_val) else "N/A",
             help=f"Gross storage (Live + ~{KRS_DEAD_STORAGE_TMC} TMC dead storage)",
         )
+        elev_val = safe_val(latest_row, "reservoir_level_ft")
         c3.metric(
             label="Reservoir Elevation (ft MSL)",
-            value=f"{latest_row['reservoir_level_ft']:.1f} ft",
+            value=f"{safe_float(elev_val):.1f} ft" if elev_val is not None and not pd.isna(elev_val) else "N/A",
             help="Normal Full Reservoir Level is ~2482.0 ft MSL",
         )
         c4.metric(
@@ -346,14 +401,22 @@ def main() -> None:
         st.markdown("---")
         st.subheader("Daily Flow Balance Rates [OBSERVED]")
         f1, f2, f3, f4 = st.columns(4)
-        f1.metric("River Inflow", f"{latest_row['inflow_cusecs']:,.0f} cfs", f"{latest_row['inflow_vol_tmc']:.4f} TMC/day")
-        f2.metric("River Outflow", f"{latest_row['outflow_cusecs']:,.0f} cfs", f"{latest_row['outflow_vol_tmc']:.4f} TMC/day")
-        f3.metric("Canal Withdrawal", f"{latest_row['withdrawal_cusecs']:,.0f} cfs", f"{latest_row['withdrawal_vol_tmc']:.4f} TMC/day")
-        evap_raw = latest_row["evaporation_cusecs"]
-        if pd.isna(evap_raw):
+        inflow_cfs = safe_float(safe_val(latest_row, "inflow_cusecs"))
+        inflow_tmc = safe_float(safe_val(latest_row, "inflow_vol_tmc"))
+        outflow_cfs = safe_float(safe_val(latest_row, "outflow_cusecs"))
+        outflow_tmc = safe_float(safe_val(latest_row, "outflow_vol_tmc"))
+        withdrawal_cfs = safe_float(safe_val(latest_row, "withdrawal_cusecs"))
+        withdrawal_tmc = safe_float(safe_val(latest_row, "withdrawal_vol_tmc"))
+        evap_raw = safe_val(latest_row, "evaporation_cusecs")
+
+        f1.metric("River Inflow", f"{inflow_cfs:,.0f} cfs", f"{inflow_tmc:.4f} TMC/day")
+        f2.metric("River Outflow", f"{outflow_cfs:,.0f} cfs", f"{outflow_tmc:.4f} TMC/day")
+        f3.metric("Canal Withdrawal", f"{withdrawal_cfs:,.0f} cfs", f"{withdrawal_tmc:.4f} TMC/day")
+        if evap_raw is None or pd.isna(evap_raw):
             f4.metric("Evaporation", "Missing / Unknown", "N/A")
         else:
-            f4.metric("Evaporation", f"{evap_raw:,.0f} cfs (Unverified)", "Unverified convention")
+            evap_num = safe_float(evap_raw)
+            f4.metric("Evaporation", f"{evap_num:,.0f} cfs (Unverified)", "Unverified convention")
 
         st.caption(
             "Unit Rule: Flow rates in **cusecs** (cubic feet per second) represent daily mean rates. "
@@ -677,14 +740,14 @@ def main() -> None:
         )
 
         # Validate presence of required inputs from latest observation
-        init_gross = latest_row.get("gross_capacity_tmc")
-        init_inflow = latest_row.get("inflow_cusecs")
-        init_outflow = latest_row.get("outflow_cusecs")
-        init_with = latest_row.get("withdrawal_cusecs")
+        init_gross = safe_val(latest_row, "gross_capacity_tmc")
+        init_inflow = safe_val(latest_row, "inflow_cusecs")
+        init_outflow = safe_val(latest_row, "outflow_cusecs")
+        init_with = safe_val(latest_row, "withdrawal_cusecs")
 
         def _as_finite_nonnegative(val, default=0.0):
             try:
-                num = float(val)
+                num = safe_float(val, default=default)
                 return num if np.isfinite(num) and num >= 0 else default
             except (TypeError, ValueError):
                 return default
@@ -950,7 +1013,8 @@ def main() -> None:
 
         sim_scenarios = []
 
-        # Validate storage availability
+        # Validate storage availability and date alignment
+        latest_cal_date = safe_val(latest_row, "calendar_date")
         if cond_assessment.storage_value_tmc is None:
             st.warning(
                 "Live storage is unavailable. Scenarios cannot be calculated "
@@ -960,8 +1024,9 @@ def main() -> None:
         # Ensure storage and flow readings belong to the same date
         elif (
             cond_assessment.storage_measurement_date is None
+            or latest_cal_date is None
             or pd.Timestamp(cond_assessment.storage_measurement_date).date()
-            != pd.Timestamp(latest_row["calendar_date"]).date()
+            != pd.Timestamp(latest_cal_date).date()
         ):
             st.warning(
                 "Scenario calculation skipped: the latest valid storage "
@@ -990,14 +1055,14 @@ def main() -> None:
 
             else:
                 flow_values = {
-                    col: pd.to_numeric(latest_row[col], errors="coerce")
+                    col: safe_float(safe_val(latest_row, col), default=np.nan)
                     for col in required_flow_columns
                 }
 
                 flows_valid = all(
                     pd.notna(value)
-                    and np.isfinite(float(value))
-                    and float(value) >= 0
+                    and np.isfinite(value)
+                    and value >= 0
                     for value in flow_values.values()
                 )
 
@@ -1136,23 +1201,24 @@ def main() -> None:
         rain_df = load_rainfall_data()
         rain_metrics = load_rainfall_metrics()
 
-        if rain_df.empty or not RAINFALL_DATA_PATH.exists():
+        valid_rain = rain_df.dropna(subset=["Rainfall_MM"]) if not rain_df.empty and "Rainfall_MM" in rain_df.columns else pd.DataFrame()
+        if valid_rain.empty or not RAINFALL_DATA_PATH.exists():
             st.warning("⚠️ Catchment rainfall dataset not found or unreadable at `data/processed/krs_daily_rainfall.csv`.")
         else:
             # 1. Catchment Status & Precipitation Metrics
-            latest_rain_row = rain_df.dropna(subset=["Rainfall_MM"]).iloc[-1]
-            latest_rain_date = pd.to_datetime(latest_rain_row["Monitoring Date"])
-            latest_rain_mm = float(latest_rain_row["Rainfall_MM"])
-            stations_rep = latest_rain_row.get("Stations_Reporting", 10)
+            latest_rain_row = valid_rain.iloc[-1]
+            latest_rain_date = pd.to_datetime(safe_val(latest_rain_row, "Monitoring Date"))
+            latest_rain_mm = safe_float(safe_val(latest_rain_row, "Rainfall_MM"), default=0.0)
+            stations_rep = safe_float(safe_val(latest_rain_row, "Stations_Reporting"), default=10.0)
 
             # Trailing 7-day cumulative sum
             rain_recent = rain_df.tail(7)
-            sum_7d = float(pd.to_numeric(rain_recent["Rainfall_MM"], errors="coerce").sum())
+            sum_7d = float(pd.to_numeric(rain_recent["Rainfall_MM"], errors="coerce").fillna(0.0).sum())
 
             # Monsoon cumulative total (Jun-Sep for latest year)
             latest_year = latest_rain_date.year
             df_year = rain_df[pd.to_datetime(rain_df["Monitoring Date"]).dt.year == latest_year]
-            monsoon_sum = float(pd.to_numeric(df_year[pd.to_datetime(df_year["Monitoring Date"]).dt.month.isin([6, 7, 8, 9])]["Rainfall_MM"], errors="coerce").sum())
+            monsoon_sum = float(pd.to_numeric(df_year[pd.to_datetime(df_year["Monitoring Date"]).dt.month.isin([6, 7, 8, 9])]["Rainfall_MM"], errors="coerce").fillna(0.0).sum())
 
             c_rn1, c_rn2, c_rn3, c_rn4 = st.columns(4)
             c_rn1.metric(

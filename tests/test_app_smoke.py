@@ -32,3 +32,11 @@ def test_processed_dataset_contract():
     ]
     for col in expected_cols:
         assert col in df.columns, f"Expected column {col} in processed data"
+
+
+def test_streamlit_app_renders_without_exceptions():
+    """Verify that src.app runs through AppTest without raising any runtime exceptions."""
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file("src/app.py")
+    at.run(timeout=30)
+    assert len(at.exception) == 0, f"AppTest raised exceptions: {[e.value for e in at.exception]}"
