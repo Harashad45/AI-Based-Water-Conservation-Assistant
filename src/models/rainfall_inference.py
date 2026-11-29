@@ -11,6 +11,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from src.models.predict import patch_sklearn_estimator
 from src.data.rainfall_features import (
     RAINFALL_DATA_PATH,
     RAINFALL_FEATURE_COLUMNS,
@@ -210,7 +211,7 @@ def load_forecast_models(
         if not path.is_file():
             raise RainfallInferenceError(f"Model artifact not found: {path}")
         try:
-            artifacts[model_name] = joblib.load(path)
+            artifacts[model_name] = patch_sklearn_estimator(joblib.load(path))
         except (OSError, EOFError, ValueError, ImportError) as exc:
             raise RainfallInferenceError(
                 f"Could not load model artifact {path}: {exc}"

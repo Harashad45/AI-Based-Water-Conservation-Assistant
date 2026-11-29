@@ -31,7 +31,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.models.predict import InflowForecaster
+from src.models.predict import InflowForecaster, patch_sklearn_estimator
 from src.services.api_client import get_api_base_url, get_inflow_forecast
 from src.models.conservation_assessment import (
     assess_reservoir_condition,
@@ -149,7 +149,10 @@ def load_forecaster() -> Optional[InflowForecaster]:
     if not MODEL_PATH.exists() or not METADATA_PATH.exists():
         return None
     try:
-        return InflowForecaster(MODEL_PATH, METADATA_PATH)
+        forecaster = InflowForecaster(MODEL_PATH, METADATA_PATH)
+        if forecaster and hasattr(forecaster, "pipeline") and forecaster.pipeline is not None:
+            patch_sklearn_estimator(forecaster.pipeline)
+        return forecaster
     except Exception as exc:
         st.error(f"Failed to load forecaster: {exc}")
         return None
@@ -186,7 +189,8 @@ def load_rainfall_enhanced_model() -> Optional[Any]:
     if not RAINFALL_MODEL_PATH.exists():
         return None
     try:
-        return joblib.load(RAINFALL_MODEL_PATH)
+        model = joblib.load(RAINFALL_MODEL_PATH)
+        return patch_sklearn_estimator(model)
     except Exception:
         return None
 
@@ -312,6 +316,8 @@ def main() -> None:
     if forecast_res is None and forecaster is not None and not df.empty:
         try:
             latest_row_df = df.iloc[[-1]]
+            if hasattr(forecaster, "pipeline") and forecaster.pipeline is not None:
+                patch_sklearn_estimator(forecaster.pipeline)
             preds, lowers, uppers = forecaster.predict_with_interval(latest_row_df)
             pred_val = float(preds[0])
             lower_val = float(lowers[0])
@@ -535,6 +541,8 @@ def main() -> None:
                 # Guaranteed in-tab fallback to eliminate blank / warning state
                 try:
                     latest_row_df = df.iloc[[-1]]
+                    if hasattr(forecaster, "pipeline") and forecaster.pipeline is not None:
+                        patch_sklearn_estimator(forecaster.pipeline)
                     preds, lowers, uppers = forecaster.predict_with_interval(latest_row_df)
                     pred_val = float(preds[0])
                     lower_val = float(lowers[0])
@@ -574,147 +582,148 @@ def main() -> None:
             else:
                 latest_features = df.iloc[[-1]]
 
-            origin_date = forecast_res["forecast_origin_date"]
-            target_date = forecast_res["forecast_target_date"]
-            baseline_pred_val = forecast_res["forecast_inflow_cusecs"]
-            lower_val = forecast_res["interval_lower_cusecs"]
-            upper_val = forecast_res["interval_upper_cusecs"]
-            persistence_val = forecast_res["persistence_baseline_cusecs"]
+                origin_date = forecast_res.get("forecast_origin_date", str(latest_date_str))
+                target_date = forecast_res.get("forecast_target_date", str(latest_date_str))
+                baseline_pred_val = forecast_res.get("forecast_inflow_cusecs", 0.0)
+                lower_val = forecast_res.get("interval_lower_cusecs", 0.0)
+                upper_val = forecast_res.get("interval_upper_cusecs", 0.0)
+                persistence_val = forecast_res.get("persistence_baseline_cusecs", 0.0)
 
-            # Evaluate enhanced rainfall model if selected
-            use_enhanced = False
-            enhanced_pred_val = None
-            if "Enhanced" in selected_model_arch:
-                if not RAINFALL_MODEL_PATH.exists() or not RAINFALL_DATA_PATH.exists():
-                    st.warning("⚠️ Catchment rainfall dataset or rainfall-enhanced model file not found on disk. Falling back to Baseline Dam-Only forecast.")
-                else:
-                    try:
-                        rain_df = load_rainfall_data()
-                        rain_model = load_rainfall_enhanced_model()
-                        rain_meta = load_rainfall_metadata()
-                        if not rain_df.empty and rain_model is not None:
-                            rain_feats = build_rainfall_features(df["calendar_date"], rain_df)
-                            merged_row = df.merge(rain_feats, on="calendar_date").iloc[[-1]]
-                            feat_cols = rain_meta.get("input_feature_names", [])
-                            if feat_cols:
-                                enhanced_pred_val = float(rain_model.predict(merged_row[feat_cols])[0])
-                                use_enhanced = True
-                    except Exception as exc:
-                        st.warning(f"⚠️ Could not compute enhanced rainfall forecast ({exc}). Showing Baseline forecast.")
+                # Evaluate enhanced rainfall model if selected
+                use_enhanced = False
+                enhanced_pred_val = None
+                if "Enhanced" in selected_model_arch:
+                    if not RAINFALL_MODEL_PATH.exists() or not RAINFALL_DATA_PATH.exists():
+                        st.warning("⚠️ Catchment rainfall dataset or rainfall-enhanced model file not found on disk. Falling back to Baseline Dam-Only forecast.")
+                    else:
+                        try:
+                            rain_df = load_rainfall_data()
+                            rain_model = load_rainfall_enhanced_model()
+                            rain_meta = load_rainfall_metadata()
+                            if not rain_df.empty and rain_model is not None:
+                                patch_sklearn_estimator(rain_model)
+                                rain_feats = build_rainfall_features(df["calendar_date"], rain_df)
+                                merged_row = df.merge(rain_feats, on="calendar_date").iloc[[-1]]
+                                feat_cols = rain_meta.get("input_feature_names", [])
+                                if feat_cols:
+                                    enhanced_pred_val = float(rain_model.predict(merged_row[feat_cols])[0])
+                                    use_enhanced = True
+                        except Exception as exc:
+                            st.warning(f"⚠️ Could not compute enhanced rainfall forecast ({exc}). Showing Baseline forecast.")
 
-            active_pred_val = enhanced_pred_val if use_enhanced else baseline_pred_val
+                active_pred_val = enhanced_pred_val if use_enhanced else baseline_pred_val
 
-            if forecast_res["is_stale"]:
-                st.error(
-                    f"🛑 **HISTORICAL EVALUATION ONLY (ARCHIVE IS {forecast_res['data_age_days']} DAYS STALE):**  \n"
-                    f"- Forecast Origin Date: **`{origin_date}`**  \n"
-                    f"- Forecast Target Date: **`{target_date}`** (Historical target, NOT tomorrow)  \n"
-                    f"- *{forecast_res['freshness_note']}*"
-                )
-            else:
-                st.success(f"Forecast Origin: `{origin_date}` &middot; Target Date: `{target_date}`")
-
-            # Domain boundary warnings
-            for w in forecast_res.get("domain_warnings", []):
-                st.warning(f"⚠️ **Domain Notice:** {w}")
-
-            # Model inference source provenance
-            if use_enhanced:
-                st.info(
-                    "🌧️ **Active Inference Model:** `Rainfall_Tuned_Random_Forest (v2)` &middot; "
-                    "Features: **27** (19 Dam lags/calendar + 8 Catchment Rainfall signals) &middot; "
-                    "Source: `models/rainfall_enhanced/rainfall_tuned_random_forest_v1.joblib` &middot; "
-                    "Validation RMSE Improvement: **22.2% vs Baseline**"
-                )
-            else:
-                inference_source = forecast_res.get("inference_source", "Local Model Pipeline")
-                backend_url = forecast_res.get("backend_url", get_api_base_url())
-                if forecast_res.get("backend_connected"):
-                    st.info(
-                        f"🌐 **Inference Source:** `{inference_source}` &middot; "
-                        f"Backend URL: `{backend_url}` &middot; Model: `{forecast_res.get('model_name')}` (v{forecast_res.get('model_version')}) &middot; "
-                        f"Status: **{forecast_res.get('quality_status')}** (Deployment Approved: `{forecast_res.get('deployment_approved')}`)"
+                if forecast_res.get("is_stale", False):
+                    st.error(
+                        f"🛑 **HISTORICAL EVALUATION ONLY (ARCHIVE IS {forecast_res.get('data_age_days', 0)} DAYS STALE):**  \n"
+                        f"- Forecast Origin Date: **`{origin_date}`**  \n"
+                        f"- Forecast Target Date: **`{target_date}`** (Historical target, NOT tomorrow)  \n"
+                        f"- *{forecast_res.get('freshness_note', '')}*"
                     )
                 else:
-                    detail = forecast_res.get("backend_detail", f"Backend unreachable at {backend_url}")
-                    st.caption(f"📁 **Inference Source:** `{inference_source}` &middot; {detail}")
+                    st.success(f"Forecast Origin: `{origin_date}` &middot; Target Date: `{target_date}`")
 
-            c_fc1, c_fc2, c_fc3, c_fc4 = st.columns(4)
-            label_prefix = "[HISTORICAL]" if forecast_res["is_stale"] else "[PREDICTED]"
-            model_tag = "[Dam + Rainfall v2]" if use_enhanced else "[Dam-Only v1]"
-            delta_label = f"{active_pred_val - baseline_pred_val:+,.0f} cfs vs Baseline v1" if use_enhanced else f"{active_pred_val - persistence_val:+,.0f} cfs vs origin"
-            c_fc1.metric(
-                label=f"Next-Day Forecast {label_prefix} {model_tag}",
-                value=f"{active_pred_val:,.0f} cfs",
-                delta=delta_label,
-            )
-            c_fc2.metric(
-                label="80% Prediction Interval",
-                value=f"{lower_val:,.0f} - {upper_val:,.0f} cfs",
-                help="Empirical residual quantiles (10th and 90th percentiles) calibrated on 2023–2024 validation data",
-            )
-            c_fc3.metric(
-                label="Persistence Baseline",
-                value=f"{persistence_val:,.0f} cfs",
-                help="Assumes target inflow equals latest observed inflow",
-            )
-            recent_inflow_mean = df["inflow_cusecs"].tail(7).mean()
-            c_fc4.metric(
-                label="7-Day Moving Average",
-                value=f"{recent_inflow_mean:,.0f} cfs",
-                help="Trailing 7-day average of observed inflows",
-            )
+                # Domain boundary warnings
+                for w in forecast_res.get("domain_warnings", []):
+                    st.warning(f"⚠️ **Domain Notice:** {w}")
 
-            # Context plot
-            recent_df = df.tail(30).copy()
-            fig_fc = go.Figure()
-            fig_fc.add_trace(go.Scatter(
-                x=recent_df["calendar_date"],
-                y=recent_df["inflow_cusecs"],
-                name="Observed Inflow",
-                mode="lines+markers",
-                line=dict(color="#1f77b4", width=2),
-            ))
-            fig_fc.add_trace(go.Scatter(
-                x=[pd.to_datetime(target_date)],
-                y=[active_pred_val],
-                error_y=dict(
-                    type="data",
-                    symmetric=False,
-                    array=[max(0.0, upper_val - active_pred_val)],
-                    arrayminus=[max(0.0, active_pred_val - lower_val)],
-                    color="#10b981" if use_enhanced else "#d62728",
-                    width=6,
-                    thickness=2.5,
-                ),
-                name=f"Forecast ({target_date}) {'[Dam+Rainfall v2]' if use_enhanced else '[Dam-Only v1]'}",
-                mode="markers",
-                marker=dict(color="#10b981" if use_enhanced else "#d62728", size=14, symbol="star"),
-            ))
-            fig_fc.update_layout(
-                title=f"30-Day Trailing Observed Inflow and Forecast Target ({target_date})",
-                xaxis_title="Date",
-                yaxis_title="Inflow Rate (cusecs)",
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-                height=420,
-            )
-            st.plotly_chart(fig_fc, use_container_width=True)
+                # Model inference source provenance
+                if use_enhanced:
+                    st.info(
+                        "🌧️ **Active Inference Model:** `Rainfall_Tuned_Random_Forest (v2)` &middot; "
+                        "Features: **27** (19 Dam lags/calendar + 8 Catchment Rainfall signals) &middot; "
+                        "Source: `models/rainfall_enhanced/rainfall_tuned_random_forest_v1.joblib` &middot; "
+                        "Validation RMSE Improvement: **22.2% vs Baseline**"
+                    )
+                else:
+                    inference_source = forecast_res.get("inference_source", "Local Model Pipeline")
+                    backend_url = forecast_res.get("backend_url", get_api_base_url())
+                    if forecast_res.get("backend_connected"):
+                        st.info(
+                            f"🌐 **Inference Source:** `{inference_source}` &middot; "
+                            f"Backend URL: `{backend_url}` &middot; Model: `{forecast_res.get('model_name')}` (v{forecast_res.get('model_version')}) &middot; "
+                            f"Status: **{forecast_res.get('quality_status')}** (Deployment Approved: `{forecast_res.get('deployment_approved')}`)"
+                        )
+                    else:
+                        detail = forecast_res.get("backend_detail", f"Backend unreachable at {backend_url}")
+                        st.caption(f"📁 **Inference Source:** `{inference_source}` &middot; {detail}")
 
-            # Side-by-side model comparison table expander
-            with st.expander("📊 Side-by-Side Model Performance Benchmark (Dam-Only vs Dam+Rainfall)", expanded=False):
-                st.markdown(
-                    """
-                    | Evaluation Metric | Baseline Model (v1: Dam-Only) | Enhanced Model (v2: Dam + Catchment Rainfall) | Performance Impact |
-                    | :--- | :--- | :--- | :--- |
-                    | **Input Features** | 19 Dam Lag/Rolling/Calendar | 27 Features (19 Dam + 8 Catchment Rainfall) | **+8 Catchment Signals** |
-                    | **Validation RMSE** | 7,438.16 cfs | 5,782.88 cfs | **-1,655.28 cfs (-22.2% Error Reduction)** |
-                    | **Validation MAE** | 2,130.72 cfs | 1,692.18 cfs | **-438.54 cfs (-20.6% Error Reduction)** |
-                    | **Validation R²** | 0.6417 | 0.7834 | **+0.1417 (+22.1% Explanatory Variance)** |
-                    | **Held-Out Test RMSE** | 5,935.09 cfs | 5,934.02 cfs | Consistent Robust Generalization |
-                    | **Held-Out Test R²** | 0.5899 | 0.7238 | **+0.1339 (+22.7% Higher Correlation)** |
-                    | **Telemetry Source** | Reservoir Gauge Only | Reservoir Gauge + 10 Upstream Catchment Stations | Kodagu / Hassan / Mandya |
-                    """
+                c_fc1, c_fc2, c_fc3, c_fc4 = st.columns(4)
+                label_prefix = "[HISTORICAL]" if forecast_res.get("is_stale", False) else "[PREDICTED]"
+                model_tag = "[Dam + Rainfall v2]" if use_enhanced else "[Dam-Only v1]"
+                delta_label = f"{active_pred_val - baseline_pred_val:+,.0f} cfs vs Baseline v1" if use_enhanced else f"{active_pred_val - persistence_val:+,.0f} cfs vs origin"
+                c_fc1.metric(
+                    label=f"Next-Day Forecast {label_prefix} {model_tag}",
+                    value=f"{active_pred_val:,.0f} cfs",
+                    delta=delta_label,
                 )
+                c_fc2.metric(
+                    label="80% Prediction Interval",
+                    value=f"{lower_val:,.0f} - {upper_val:,.0f} cfs",
+                    help="Empirical residual quantiles (10th and 90th percentiles) calibrated on 2023–2024 validation data",
+                )
+                c_fc3.metric(
+                    label="Persistence Baseline",
+                    value=f"{persistence_val:,.0f} cfs",
+                    help="Assumes target inflow equals latest observed inflow",
+                )
+                recent_inflow_mean = df["inflow_cusecs"].tail(7).mean()
+                c_fc4.metric(
+                    label="7-Day Moving Average",
+                    value=f"{recent_inflow_mean:,.0f} cfs",
+                    help="Trailing 7-day average of observed inflows",
+                )
+
+                # Context plot
+                recent_df = df.tail(30).copy()
+                fig_fc = go.Figure()
+                fig_fc.add_trace(go.Scatter(
+                    x=recent_df["calendar_date"],
+                    y=recent_df["inflow_cusecs"],
+                    name="Observed Inflow",
+                    mode="lines+markers",
+                    line=dict(color="#1f77b4", width=2),
+                ))
+                fig_fc.add_trace(go.Scatter(
+                    x=[pd.to_datetime(target_date)],
+                    y=[active_pred_val],
+                    error_y=dict(
+                        type="data",
+                        symmetric=False,
+                        array=[max(0.0, upper_val - active_pred_val)],
+                        arrayminus=[max(0.0, active_pred_val - lower_val)],
+                        color="#10b981" if use_enhanced else "#d62728",
+                        width=6,
+                        thickness=2.5,
+                    ),
+                    name=f"Forecast ({target_date}) {'[Dam+Rainfall v2]' if use_enhanced else '[Dam-Only v1]'}",
+                    mode="markers",
+                    marker=dict(color="#10b981" if use_enhanced else "#d62728", size=14, symbol="star"),
+                ))
+                fig_fc.update_layout(
+                    title=f"30-Day Trailing Observed Inflow and Forecast Target ({target_date})",
+                    xaxis_title="Date",
+                    yaxis_title="Inflow Rate (cusecs)",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                    height=420,
+                )
+                st.plotly_chart(fig_fc, use_container_width=True)
+
+                # Side-by-side model comparison table expander
+                with st.expander("📊 Side-by-Side Model Performance Benchmark (Dam-Only vs Dam+Rainfall)", expanded=False):
+                    st.markdown(
+                        """
+                        | Evaluation Metric | Baseline Model (v1: Dam-Only) | Enhanced Model (v2: Dam + Catchment Rainfall) | Performance Impact |
+                        | :--- | :--- | :--- | :--- |
+                        | **Input Features** | 19 Dam Lag/Rolling/Calendar | 27 Features (19 Dam + 8 Catchment Rainfall) | **+8 Catchment Signals** |
+                        | **Validation RMSE** | 7,438.16 cfs | 5,782.88 cfs | **-1,655.28 cfs (-22.2% Error Reduction)** |
+                        | **Validation MAE** | 2,130.72 cfs | 1,692.18 cfs | **-438.54 cfs (-20.6% Error Reduction)** |
+                        | **Validation R²** | 0.6417 | 0.7834 | **+0.1417 (+22.1% Explanatory Variance)** |
+                        | **Held-Out Test RMSE** | 5,935.09 cfs | 5,934.02 cfs | Consistent Robust Generalization |
+                        | **Held-Out Test R²** | 0.5899 | 0.7238 | **+0.1339 (+22.7% Higher Correlation)** |
+                        | **Telemetry Source** | Reservoir Gauge Only | Reservoir Gauge + 10 Upstream Catchment Stations | Kodagu / Hassan / Mandya |
+                        """
+                    )
 
             st.caption(
                 "⚠️ **Forecasting Scope & Limitations:**  \n"

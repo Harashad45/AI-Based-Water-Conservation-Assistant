@@ -44,6 +44,35 @@ def load_freshness_policy(config_path: Path = FRESHNESS_CONFIG_PATH) -> Dict[str
         return yaml.safe_load(f)
 
 
+def patch_sklearn_estimator(estimator: Any) -> Any:
+    """Ensure backward-compatibility for unpickled scikit-learn estimators across versions.
+
+    Specifically resolves internal refactorings (such as _fill_dtype introduced in scikit-learn 1.6+
+    for SimpleImputer) when unpickling pipelines serialized with scikit-learn 1.5.x or earlier.
+    """
+    if estimator is None:
+        return estimator
+    if hasattr(estimator, "named_steps"):
+        for step in estimator.named_steps.values():
+            patch_sklearn_estimator(step)
+        return estimator
+    if hasattr(estimator, "steps"):
+        for _, step in estimator.steps:
+            patch_sklearn_estimator(step)
+        return estimator
+    if estimator.__class__.__name__ == "SimpleImputer":
+        if not hasattr(estimator, "_fill_dtype"):
+            stats = getattr(estimator, "statistics_", None)
+            fit_dtype = getattr(estimator, "_fit_dtype", None)
+            if fit_dtype is not None:
+                estimator._fill_dtype = fit_dtype
+            elif stats is not None and hasattr(stats, "dtype"):
+                estimator._fill_dtype = stats.dtype
+            else:
+                estimator._fill_dtype = np.float64
+    return estimator
+
+
 class InflowForecaster:
     """Production wrapper for dam inflow forecasting with dynamic freshness checks."""
 
@@ -65,7 +94,7 @@ class InflowForecaster:
         if not self.metadata_path.exists():
             raise FileNotFoundError(f"Model metadata not found at {self.metadata_path.resolve()}. Mismatched artifact state.")
 
-        self.pipeline = joblib.load(self.model_path)
+        self.pipeline = patch_sklearn_estimator(joblib.load(self.model_path))
         try:
             self.metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
         except Exception as e:
@@ -166,6 +195,7 @@ class InflowForecaster:
             raise ValueError(f"Input is missing required feature columns: {missing_cols}")
 
         X = df_eval[FEATURE_COLUMNS]
+        patch_sklearn_estimator(self.pipeline)
         preds = self.pipeline.predict(X)
         # Flows cannot be physically negative
         preds_non_neg = np.clip(preds, a_min=0.0, a_max=None)

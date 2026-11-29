@@ -40,3 +40,33 @@ def test_streamlit_app_renders_without_exceptions():
     at = AppTest.from_file("src/app.py")
     at.run(timeout=30)
     assert len(at.exception) == 0, f"AppTest raised exceptions: {[e.value for e in at.exception]}"
+
+
+def test_forecaster_predict_and_patch():
+    """Verify that InflowForecaster loads and predicts cleanly with patch_sklearn_estimator."""
+    import pandas as pd
+    from src.models.predict import InflowForecaster, patch_sklearn_estimator
+
+    f = InflowForecaster()
+    assert f.pipeline is not None
+    patch_sklearn_estimator(f.pipeline)
+    df = pd.read_csv("data/processed/krs_dam_processed.csv")
+    preds, lowers, uppers = f.predict_with_interval(df.iloc[[-1]])
+    assert len(preds) == 1
+    assert float(preds[0]) >= 0
+
+
+def test_inflow_forecast_tab_radio_toggle_both_models():
+    """Verify that both Baseline (v1) and Enhanced (v2) models render in Inflow Forecast tab without exceptions."""
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file("src/app.py")
+    at.run(timeout=30)
+    assert len(at.exception) == 0
+
+    for r in at.radio:
+        if getattr(r, "key", "") == "inflow_model_architecture_choice":
+            r.set_value("🌧️ Enhanced: Dam + Catchment Rainfall Model (v2)").run(timeout=30)
+            assert len(at.exception) == 0, f"Enhanced model raised exceptions: {[e.value for e in at.exception]}"
+            r.set_value("🏛️ Baseline: Dam-Only Model (v1)").run(timeout=30)
+            assert len(at.exception) == 0, f"Baseline model raised exceptions: {[e.value for e in at.exception]}"
+

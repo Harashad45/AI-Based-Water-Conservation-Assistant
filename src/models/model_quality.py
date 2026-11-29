@@ -26,7 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.models.predict import InflowForecaster
+from src.models.predict import InflowForecaster, patch_sklearn_estimator
 from src.models.train import (
     EXPERIMENT_NAME,
     FEATURE_COLUMNS,
@@ -77,7 +77,7 @@ class ModelQualityEvaluator:
         if not self.metadata_path.exists():
             raise FileNotFoundError(f"Model metadata not found: {self.metadata_path.resolve()}")
 
-        self.pipeline = joblib.load(self.model_path)
+        self.pipeline = patch_sklearn_estimator(joblib.load(self.model_path))
         with open(self.metadata_path, "r", encoding="utf-8") as f:
             self.metadata = json.load(f)
 
