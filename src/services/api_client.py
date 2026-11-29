@@ -59,6 +59,14 @@ def check_backend_health(
     try:
         req = urllib.request.Request(endpoint, headers={"Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
+            content_type = resp.headers.get("Content-Type", "")
+            if "text/html" in content_type:
+                return {
+                    "connected": False,
+                    "ready": False,
+                    "status_detail": "Target port is serving HTML/Streamlit, not FastAPI JSON API",
+                    "url": url,
+                }
             if resp.status == 200:
                 data = json.loads(resp.read().decode("utf-8"))
                 return {

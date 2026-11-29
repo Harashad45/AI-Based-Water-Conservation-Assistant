@@ -530,10 +530,49 @@ def main() -> None:
 
         if forecaster is None:
             st.warning("⚠️ Model forecaster or metadata artifact not found. Please run training pipeline.")
-        elif forecast_res is None:
-            st.warning("⚠️ Forecast could not be generated from latest features.")
         else:
-            latest_features = df.iloc[[-1]]
+            if forecast_res is None:
+                # Guaranteed in-tab fallback to eliminate blank / warning state
+                try:
+                    latest_row_df = df.iloc[[-1]]
+                    preds, lowers, uppers = forecaster.predict_with_interval(latest_row_df)
+                    pred_val = float(preds[0])
+                    lower_val = float(lowers[0])
+                    upper_val = float(uppers[0])
+                    obs_date_str = str(latest_date_str)
+                    latest_inflow = safe_float(safe_val(latest_row, "inflow_cusecs"), 0.0)
+                    freshness_info = forecaster.evaluate_freshness(obs_date_str)
+                    forecast_res = {
+                        "forecast_horizon": "1 Day Ahead",
+                        "latest_observed_date": obs_date_str,
+                        "latest_observed_inflow_cusecs": latest_inflow,
+                        "forecast_origin_date": freshness_info.get("forecast_origin_date", obs_date_str),
+                        "forecast_target_date": freshness_info.get("target_date", obs_date_str),
+                        "forecast_inflow_cusecs": round(pred_val, 2),
+                        "interval_lower_cusecs": round(lower_val, 2),
+                        "interval_upper_cusecs": round(upper_val, 2),
+                        "confidence_level": "80% Empirical Residual Interval",
+                        "persistence_baseline_cusecs": round(latest_inflow, 2),
+                        "domain_warnings": forecaster.check_input_domain(latest_row_df),
+                        "freshness_status": freshness_info.get("freshness_status", "CURRENT"),
+                        "data_age_days": freshness_info.get("data_age_days", 0),
+                        "is_stale": freshness_info.get("is_stale", False),
+                        "freshness_note": freshness_info.get("freshness_note", ""),
+                        "model_type": forecaster.metadata.get("model_type", "Tuned Random Forest Regressor") if forecaster.metadata else "Tuned Random Forest Regressor",
+                        "features_used": forecaster.feature_columns,
+                        "inference_source": "Local Model Pipeline (In-Memory)",
+                        "backend_connected": False,
+                        "quality_status": "CONDITIONAL",
+                        "deployment_approved": False,
+                        "backend_detail": "Direct in-memory inference pipeline active",
+                    }
+                except Exception as compute_err:
+                    st.error(f"⚠️ Forecast computation error: {compute_err}")
+
+            if forecast_res is None:
+                st.warning("⚠️ Forecast could not be generated from latest features.")
+            else:
+                latest_features = df.iloc[[-1]]
 
             origin_date = forecast_res["forecast_origin_date"]
             target_date = forecast_res["forecast_target_date"]
