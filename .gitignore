@@ -53,3 +53,16 @@ data/interim/krs_rainfall_candidates.csv
 !models/rainfall_enhanced/
 !models/rainfall_enhanced/*.joblib
 !models/rainfall_enhanced/*.json
+
+# Phase 3 Monitoring and Interim Merged Datasets
+!data/interim/krs_dam_rainfall_merged.csv
+!data/reference/
+!data/reference/*.csv
+!data/monitoring/
+!data/monitoring/*.csv
+
+# Phase 3 Model Registry and Monitoring Reports
+!models/model_registry.json
+!reports/drift_history.csv
+!reports/audit_log.jsonl
+!reports/latest_drift_report.html

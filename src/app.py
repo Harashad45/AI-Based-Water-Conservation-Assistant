@@ -30,9 +30,17 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 from src.models.predict import InflowForecaster, patch_sklearn_estimator
 from src.services.api_client import get_api_base_url, get_inflow_forecast
+from src.drift_monitor import (
+    AUDIT_LOG_PATH,
+    DRIFT_HISTORY_PATH,
+    REGISTRY_PATH,
+    REPORT_HTML_PATH,
+    run_drift_and_prediction_check,
+)
 from src.models.conservation_assessment import (
     assess_reservoir_condition,
     detect_abnormal_flow_patterns,
@@ -360,6 +368,7 @@ def main() -> None:
         "📋 Data Quality & MLOps Status",
         "🛡️ Water Conservation Assistant",
         "🌧️ Catchment Rainfall & Enhanced Models",
+        "🔬 Model Drift & Monitoring Governance",
     ])
 
     # -------------------------------------------------------------
@@ -908,6 +917,252 @@ def main() -> None:
         st.write(f"- **Backend Connection Status:** {status_badge}")
         if forecast_res and forecast_res.get("model_name"):
             st.write(f"- **Serving Model:** `{forecast_res.get('model_name')}` (Version {forecast_res.get('model_version')}) &middot; Quality: **{forecast_res.get('quality_status')}** &middot; Approved for Production: `{forecast_res.get('deployment_approved')}`")
+
+        st.markdown("---")
+        st.markdown("#### 5. Phase 3: Production Drift Monitoring, Model Versioning & Governance")
+        st.caption("Automated Evidently AI data drift monitoring, feature distribution shifts, production model provenance, and governance audit trails.")
+
+        # 5a. Interactive Drift & Batch Simulator
+        st.markdown("##### A. Production Drift & Monitoring Batch Simulator")
+        col_sim1, col_sim2, col_sim3 = st.columns([2, 1.5, 1])
+
+        with col_sim1:
+            sim_batch_choice = st.radio(
+                "Select Monitoring Batch:",
+                options=[
+                    "Historical Replay (2025) — Normal Flow",
+                    "Synthetic / Controlled Drift Test — Induced Drift",
+                ],
+                key="phase3_sim_batch_choice",
+                help="Historical Replay tests actual 2025-2026 data. Synthetic Drift tests induced catchment rainfall and telemetry anomalies.",
+            )
+
+        with col_sim2:
+            sim_window_choice = st.selectbox(
+                "Evaluation Time Window:",
+                options=["Full Batch", "Last 60 Days", "Last 30 Days", "Last 14 Days"],
+                key="phase3_sim_window_choice",
+                help="Window size used for Evidently AI distribution comparison against the Reference Baseline.",
+            )
+
+        with col_sim3:
+            st.write("")
+            st.write("")
+            run_check_clicked = st.button("⚡ Run Drift Check", key="phase3_run_drift_btn", use_container_width=True)
+
+        batch_type_arg = "synthetic" if "Synthetic" in sim_batch_choice else "replay"
+        window_map = {"Full Batch": None, "Last 60 Days": 60, "Last 30 Days": 30, "Last 14 Days": 14}
+        window_size_arg = window_map.get(sim_window_choice)
+
+        sim_selection_key = f"{sim_batch_choice}::{sim_window_choice}"
+        prev_selection_key = st.session_state.get("phase3_sim_selection_key")
+
+        # Automatically re-evaluate whenever user selects a different batch or window, or clicks Run
+        if run_check_clicked or prev_selection_key != sim_selection_key or "phase3_latest_drift" not in st.session_state:
+            with st.spinner("Analyzing data drift and running comparative model inference..."):
+                try:
+                    drift_eval_res = run_drift_and_prediction_check(
+                        batch_type=batch_type_arg,
+                        window_size=window_size_arg,
+                        save_report=True,
+                    )
+                    st.session_state["phase3_latest_drift"] = drift_eval_res
+                    st.session_state["phase3_sim_selection_key"] = sim_selection_key
+                except Exception as exc:
+                    st.error(f"Error executing drift monitor: {exc}")
+                    drift_eval_res = None
+        else:
+            drift_eval_res = st.session_state.get("phase3_latest_drift")
+
+        # 5b. Live Status Badges & Metrics
+        if drift_eval_res:
+            st.markdown("##### B. Live Drift Diagnostics & Comparative Performance")
+            d_col1, d_col2, d_col3, d_col4 = st.columns(4)
+
+            is_drift = bool(drift_eval_res.get("dataset_drift", False))
+            drift_pct = float(drift_eval_res.get("drift_share", 0.0)) * 100.0
+            drift_count = int(drift_eval_res.get("drifted_features_count", 0))
+            samples_evaluated = int(drift_eval_res.get("sample_count", 0))
+
+            v2_m = drift_eval_res.get("v2_metrics", {})
+            v1_m = drift_eval_res.get("v1_metrics", {})
+            v2_rmse_val = v2_m.get("rmse")
+            v1_rmse_val = v1_m.get("rmse")
+
+            with d_col1:
+                if is_drift or drift_pct >= 30.0:
+                    st.metric("Drift Status", "🔴 DRIFT DETECTED", delta=f"{drift_pct:.1f}% shifted", delta_color="inverse")
+                else:
+                    st.metric("Drift Status", "🟢 STABLE / NO DRIFT", delta=f"{drift_pct:.1f}% shifted", delta_color="normal")
+
+            with d_col2:
+                st.metric(
+                    "Drifted Production Features",
+                    f"{drift_count} / 27",
+                    delta=f"{drift_pct:.1f}% of features",
+                    delta_color="inverse" if is_drift else "off",
+                )
+
+            with d_col3:
+                st.metric("Evaluated Samples", f"{samples_evaluated} days", delta=str(drift_eval_res.get("batch_name", "")))
+
+            with d_col4:
+                if v2_rmse_val is not None and v1_rmse_val is not None:
+                    rmse_diff = float(v2_rmse_val) - float(v1_rmse_val)
+                    st.metric(
+                        "Production v2 vs v1 RMSE",
+                        f"{float(v2_rmse_val):,.1f} cfs",
+                        delta=f"{rmse_diff:+,.1f} cfs vs v1",
+                        delta_color="inverse" if rmse_diff > 0 else "normal",
+                    )
+                else:
+                    st.metric("Production v2 RMSE", "N/A", delta="Target values absent")
+
+            # Expander for drifted features
+            drifted_list = drift_eval_res.get("drifted_features", [])
+            drift_by_col = drift_eval_res.get("drift_by_column", {})
+            with st.expander("🔍 Detailed Feature Drift Scores & Statistical Tests", expanded=bool(drift_count > 0)):
+                if drift_by_col:
+                    feature_rows = []
+                    for f_name, f_info in drift_by_col.items():
+                        feature_rows.append({
+                            "Feature Name": f_name,
+                            "Drift Detected": "🔴 YES" if f_info.get("drift_detected") else "🟢 NO",
+                            "Drift Score / p-value": f_info.get("drift_score"),
+                            "Statistical Test": f_info.get("stat_test"),
+                        })
+                    df_drift_table = pd.DataFrame(feature_rows)
+                    st.dataframe(df_drift_table, use_container_width=True)
+                elif drifted_list:
+                    st.write(f"**Drifted Features:** `{', '.join(drifted_list)}`")
+                else:
+                    st.info("All 27 production feature distributions align with the reference training baseline.")
+
+        # 5c. Interactive Visuals: Evidently AI HTML Report & Historical Trendline
+        st.markdown("##### C. Evidently AI Report & Longitudinal Drift Trends")
+        show_evidently = st.checkbox("📊 Display Interactive Evidently AI Visual Report", value=False, key="phase3_toggle_html_report")
+        if show_evidently:
+            if REPORT_HTML_PATH.exists():
+                try:
+                    html_content = REPORT_HTML_PATH.read_text(encoding="utf-8")
+                    components.html(html_content, height=750, scrolling=True)
+                except Exception as exc:
+                    st.warning(f"Could not load interactive HTML report: {exc}")
+            else:
+                st.info("Evidently HTML report has not been generated yet. Click 'Run Drift Check' to generate it.")
+
+        # Historical Trendline
+        if DRIFT_HISTORY_PATH.exists():
+            try:
+                df_history = pd.read_csv(DRIFT_HISTORY_PATH)
+                if not df_history.empty and "timestamp_utc" in df_history.columns and "drift_share" in df_history.columns:
+                    st.markdown("**Longitudinal Drift Share History (%)**")
+                    df_history["drift_share_pct"] = df_history["drift_share"].astype(float) * 100.0
+                    fig_drift = px.line(
+                        df_history,
+                        x="timestamp_utc",
+                        y="drift_share_pct",
+                        markers=True,
+                        hover_data=["batch_name", "drifted_features_count", "v2_rmse"],
+                        labels={"timestamp_utc": "Evaluation Timestamp (UTC)", "drift_share_pct": "Drift Share (%)"},
+                        title="Historical Drift Share Across Evaluated Batches",
+                    )
+                    fig_drift.add_hline(
+                        y=30.0,
+                        line_dash="dash",
+                        line_color="red",
+                        annotation_text="30% Alert Threshold",
+                        annotation_position="top right",
+                    )
+                    fig_drift.update_layout(height=320, margin=dict(l=20, r=20, t=40, b=20))
+                    st.plotly_chart(fig_drift, use_container_width=True)
+            except Exception as exc:
+                st.caption(f"Historical drift chart unavailable: {exc}")
+
+        # 5d. Production Model Registry Provenance View
+        st.markdown("##### D. Production Model Registry & Provenance")
+        if REGISTRY_PATH.exists():
+            try:
+                registry_data = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                models_dict = registry_data.get("models", {})
+                models_list = registry_data.get("registered_models", [])
+                if not models_list and models_dict:
+                    models_list = list(models_dict.values())
+                reg_rows = []
+                for m in models_list:
+                    m_metrics = m.get("test_metrics") or m.get("metrics", {}).get("test", {})
+                    commit_val = m.get("git_commit") or registry_data.get("git_commit", "4b0a83e")
+                    reg_rows.append({
+                        "Version": m.get("model_version"),
+                        "Model Name": m.get("model_name"),
+                        "Status": m.get("status"),
+                        "Features": m.get("feature_count"),
+                        "Test RMSE (cfs)": f"{m_metrics.get('rmse', 0.0):,.2f}",
+                        "Test MAE (cfs)": f"{m_metrics.get('mae', 0.0):,.2f}",
+                        "Test R²": f"{m_metrics.get('r2', 0.0):.4f}",
+                        "Commit": commit_val,
+                        "SHA-256 (Prefix)": str(m.get("sha256", ""))[:12] + "...",
+                    })
+                st.dataframe(pd.DataFrame(reg_rows), use_container_width=True)
+
+                st.info(
+                    "🔒 **Why Cryptographic Model Versioning Matters:** "
+                    f"{registry_data.get('versioning_rationale', 'Ensures reproducibility, traceability, and zero silent artifact drift.')}"
+                )
+            except Exception as exc:
+                st.warning(f"Could not load Model Registry: {exc}")
+
+        # 5e. Governance & Guardrails Panel
+        st.markdown("##### E. Governance, Retraining Guardrails & Audit Trail")
+        gov_col1, gov_col2 = st.columns(2)
+        with gov_col1:
+            st.markdown(
+                """
+                **1. Human-in-the-Loop Retraining Policy:**
+                - Drift alarms trigger engineering reviews and hydrologist inspection.
+                - Automated blind retraining is strictly prohibited to prevent fitting to corrupted sensor telemetry or extreme non-stationary climate events.
+
+                **2. Data Drift vs. Concept Drift:**
+                - *Data Drift:* Statistical shift in input distributions (e.g. torrential rainfall in Coorg).
+                - *Concept Drift:* Structural breakdown in the physical input-to-inflow relationship. A model can experience data drift while maintaining high accuracy if physics hold.
+                """
+            )
+        with gov_col2:
+            st.markdown(
+                """
+                **3. KRS Dam Physical Integrity Disclaimer:**
+                - Residual imbalances or statistical forecast errors flag *water-balance anomalies* or *measurement noise*.
+                - Under no circumstances do predictive or water-balance residuals independently prove physical dam structure failure or leakage.
+
+                **4. Cryptographic Provenance Integrity:**
+                - All production models are audited against their SHA-256 signatures prior to serving inference.
+                """
+            )
+
+        # Audit Log Viewer
+        if AUDIT_LOG_PATH.exists():
+            with st.expander("📜 View Production Audit Trail (reports/audit_log.jsonl)", expanded=False):
+                try:
+                    audit_lines = AUDIT_LOG_PATH.read_text(encoding="utf-8").strip().splitlines()
+                    if audit_lines:
+                        recent_audits = [json.loads(line) for line in audit_lines[-10:]]
+                        recent_audits.reverse()
+                        audit_table_rows = []
+                        for entry in recent_audits:
+                            audit_table_rows.append({
+                                "Timestamp (UTC)": entry.get("timestamp_utc"),
+                                "Action": entry.get("action"),
+                                "Batch": entry.get("batch_name"),
+                                "Samples": entry.get("sample_count"),
+                                "Dataset Drift": "🔴 YES" if entry.get("dataset_drift") else "🟢 NO",
+                                "Drift Share": f"{float(entry.get('drift_share', 0.0))*100:.1f}%",
+                                "SHA256 Verified": "✅ TRUE" if entry.get("governance", {}).get("model_integrity_verified") else "❌ MISMATCH",
+                            })
+                        st.dataframe(pd.DataFrame(audit_table_rows), use_container_width=True)
+                    else:
+                        st.caption("Audit log is currently empty.")
+                except Exception as exc:
+                    st.caption(f"Error reading audit log: {exc}")
 
     # -------------------------------------------------------------
     # TAB 7: Water Conservation Assistant (Layer B)
@@ -1460,6 +1715,360 @@ def main() -> None:
                 "📌 **Architecture Note:** All models utilize strictly backward-looking features up to day $t-1$. "
                 "This deployment integrates the pre-trained weights without online retraining."
             )
+
+    # -------------------------------------------------------------
+    # TAB 9: Model Drift & Monitoring Governance (Phase 3)
+    # -------------------------------------------------------------
+    with tabs[8]:
+        st.subheader("🔬 Phase 3: Model Drift, Versioning & Monitoring Governance")
+        st.caption(
+            "Complete 3-pillar Evidently AI monitoring (Input Data Drift, Output Prediction Drift, and Concept Drift), "
+            "v1 vs. v2 model provenance, and human-in-the-loop governance."
+        )
+
+        # a) Interactive Drift & Degradation Experiment Simulator
+        st.markdown("#### 1. Interactive Drift & Degradation Experiment Simulator")
+        t9_col1, t9_col2, t9_col3 = st.columns([2, 1.5, 1.5])
+
+        with t9_col1:
+            t9_batch_choice = st.radio(
+                "Select Monitoring Batch:",
+                options=[
+                    "Historical Replay (2025) — Normal Flow",
+                    "Synthetic / Controlled Drift Test — Induced Drift",
+                ],
+                key="tab9_sim_batch_choice",
+                help="Historical Replay tests actual held-out 2019–2026 observations. Synthetic Drift applies controlled catchment rainfall, inflow, and storage shifts.",
+            )
+
+        with t9_col2:
+            t9_window_choice = st.selectbox(
+                "Rolling Evaluation Window:",
+                options=["All Held-Out Days", "Last 90 Days", "Last 30 Days"],
+                key="tab9_sim_window_choice",
+                help="Window slice compared against the 1990–2019 Reference Baseline.",
+            )
+
+        with t9_col3:
+            st.write("")
+            st.write("")
+            t9_run_clicked = st.button(
+                "🚀 Run Full Evidently Drift & Governance Check",
+                type="primary",
+                key="tab9_run_drift_btn",
+                use_container_width=True,
+            )
+
+        t9_batch_type = "synthetic" if "Synthetic" in t9_batch_choice else "replay"
+        t9_window_map = {"All Held-Out Days": None, "Last 90 Days": 90, "Last 30 Days": 30}
+        t9_window_size = t9_window_map.get(t9_window_choice)
+
+        t9_selection_key = f"{t9_batch_choice}::{t9_window_choice}"
+        t9_prev_key = st.session_state.get("tab9_sim_selection_key")
+
+        if t9_run_clicked or t9_prev_key != t9_selection_key or "tab9_latest_drift" not in st.session_state:
+            should_persist = bool(t9_run_clicked or t9_prev_key is not None or not REPORT_HTML_PATH.exists())
+            with st.spinner("Running 3-pillar Evidently AI diagnostics (Input, Output & Concept Drift)..."):
+                try:
+                    t9_res = run_drift_and_prediction_check(
+                        batch_type=t9_batch_type,
+                        window_size=t9_window_size,
+                        save_report=should_persist,
+                    )
+                    st.session_state["tab9_latest_drift"] = t9_res
+                    st.session_state["tab9_sim_selection_key"] = t9_selection_key
+                except Exception as exc:
+                    st.error(f"Error executing 3-pillar drift monitor: {exc}")
+                    t9_res = None
+        else:
+            t9_res = st.session_state.get("tab9_latest_drift")
+
+        if t9_res:
+            # b) 3-Pillar Drift Status Cards
+            st.markdown("---")
+            st.markdown("#### 2. 3-Pillar Drift Diagnostics (Input vs. Output vs. Concept Drift)")
+
+            in_drift = bool(t9_res.get("input_drift_detected", False))
+            in_cnt = int(t9_res.get("drifted_feature_count", 0))
+            in_total = int(t9_res.get("total_features", 27))
+            out_drift = bool(t9_res.get("output_drift_detected", False))
+            out_score = float(t9_res.get("output_drift_score", 0.0))
+            con_drift = bool(t9_res.get("concept_drift_detected", False))
+
+            baseline_rmse = float(t9_res.get("baseline_rmse", 5934.02))
+            curr_rmse = t9_res.get("current_rmse")
+            curr_mae = t9_res.get("current_mae")
+            curr_r2 = t9_res.get("current_r2")
+            v1_rmse = t9_res.get("v1_rmse")
+            sha_ok = bool(t9_res.get("sha256_verified", False))
+            gov_action = str(t9_res.get("governance_action", "NOMINAL_MONITORING_LOGGED"))
+
+            p_col1, p_col2, p_col3 = st.columns(3)
+
+            with p_col1:
+                st.metric(
+                    "Pillar 1: Input Data Drift",
+                    f"🔴 DRIFT ({in_cnt}/{in_total})" if in_drift else f"🟢 STABLE ({in_cnt}/{in_total})",
+                    delta=f"{float(t9_res.get('drift_share', 0.0))*100:.1f}% features shifted",
+                    delta_color="inverse" if in_drift else "normal",
+                )
+                drifted_feats = t9_res.get("drifted_features", [])
+                if drifted_feats:
+                    badges = " ".join([f"`{f}`" for f in drifted_feats[:8]])
+                    extra = f" (+{len(drifted_feats)-8} more)" if len(drifted_feats) > 8 else ""
+                    st.caption(f"**Drifted Features:** {badges}{extra}")
+                else:
+                    st.caption("All 27 input features match the 1990–2019 training distribution.")
+
+            with p_col2:
+                st.metric(
+                    "Pillar 2: Output (Prediction) Drift",
+                    "🔴 DRIFT DETECTED" if out_drift else "🟢 STABLE",
+                    delta=f"Wasserstein={out_score:.4f} (y_pred)",
+                    delta_color="inverse" if out_drift else "normal",
+                )
+                v2_m_summary = t9_res.get("v2_metrics", {})
+                st.caption(
+                    f"Mean predicted inflow: **{v2_m_summary.get('mean_pred', 0):,.0f} cfs** "
+                    f"(Peak: {v2_m_summary.get('max_pred', 0):,.0f} cfs)"
+                )
+
+            with p_col3:
+                rmse_display = f"{float(curr_rmse):,.2f} cfs" if curr_rmse is not None else "N/A"
+                rmse_delta = (
+                    f"{float(curr_rmse) - baseline_rmse:+,.1f} vs {baseline_rmse:,.0f} baseline"
+                    if curr_rmse is not None
+                    else "Target unavailable"
+                )
+                st.metric(
+                    "Pillar 3: Concept Drift & Degradation",
+                    "🔴 DEGRADED" if con_drift else "🟢 STABLE",
+                    delta=f"{rmse_display} ({rmse_delta})",
+                    delta_color="inverse" if con_drift else "normal",
+                )
+                v1_str = f"{float(v1_rmse):,.2f} cfs" if v1_rmse is not None else "N/A"
+                r2_str = f"{float(curr_r2):.4f}" if curr_r2 is not None else "N/A"
+                mae_str = f"{float(curr_mae):,.2f} cfs" if curr_mae is not None else "N/A"
+                st.caption(f"v2 R²: **{r2_str}** &middot; MAE: **{mae_str}** &middot; v1 Batch RMSE: **{v1_str}**")
+
+            # Governance status banner
+            if gov_action == "ALERT_LOGGED_HUMAN_REVIEW_REQUIRED":
+                st.warning(
+                    f"⚠️ **Governance Action:** `{gov_action}` &middot; SHA-256 Verified: `{sha_ok}` &middot; "
+                    f"Evaluated `{t9_res.get('sample_count', 0)}` days from **{t9_res.get('batch_name')}**."
+                )
+            else:
+                st.success(
+                    f"✅ **Governance Action:** `{gov_action}` &middot; SHA-256 Verified: `{sha_ok}` &middot; "
+                    f"Evaluated `{t9_res.get('sample_count', 0)}` days from **{t9_res.get('batch_name')}**."
+                )
+
+            # Expandable 27-feature score breakdown
+            drift_by_col = t9_res.get("drift_by_column", {})
+            with st.expander("🔍 Feature-Level Wasserstein Drift Scores (All 27 Features)", expanded=False):
+                if drift_by_col:
+                    rows = [
+                        {
+                            "Feature Name": f_name,
+                            "Drift Detected": "🔴 YES" if f_info.get("drift_detected") else "🟢 NO",
+                            "Wasserstein Score": f_info.get("drift_score"),
+                            "Statistical Test": f_info.get("stat_test"),
+                        }
+                        for f_name, f_info in drift_by_col.items()
+                    ]
+                    safe_dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+            # c) Side-by-Side Visuals & Embedded Evidently Report
+            st.markdown("---")
+            st.markdown("#### 3. Prediction Distribution Shift & Embedded Evidently AI Report")
+            viz_subtab1, viz_subtab2 = st.tabs([
+                "📈 Reference vs. Current Prediction Overlay",
+                "📊 Live Evidently AI Report (Input + Output + Regression)",
+            ])
+
+            with viz_subtab1:
+                ref_preds = t9_res.get("ref_preds", [])
+                curr_preds = t9_res.get("curr_preds", [])
+                curr_y_true = t9_res.get("curr_y_true", [])
+                curr_dates = t9_res.get("curr_dates", [])
+
+                v_col1, v_col2 = st.columns(2)
+                with v_col1:
+                    if ref_preds and curr_preds:
+                        fig_dist = go.Figure()
+                        fig_dist.add_trace(go.Histogram(
+                            x=ref_preds,
+                            name="Reference Baseline y_pred (1990–2019)",
+                            histnorm="probability density",
+                            opacity=0.55,
+                            marker_color="#2563eb",
+                            nbinsx=45,
+                        ))
+                        fig_dist.add_trace(go.Histogram(
+                            x=curr_preds,
+                            name=f"Current Batch y_pred ({t9_res.get('batch_name')})",
+                            histnorm="probability density",
+                            opacity=0.60,
+                            marker_color="#ef4444" if out_drift else "#10b981",
+                            nbinsx=45,
+                        ))
+                        fig_dist.update_layout(
+                            barmode="overlay",
+                            title="Output Prediction Distribution (y_pred): Reference vs. Current",
+                            xaxis_title="Predicted Next-Day Inflow (cusecs)",
+                            yaxis_title="Probability Density",
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                            height=380,
+                            margin=dict(l=30, r=20, t=60, b=40),
+                        )
+                        st.plotly_chart(fig_dist, use_container_width=True)
+
+                with v_col2:
+                    if curr_dates and curr_preds:
+                        df_plot = pd.DataFrame({
+                            "Date": curr_dates,
+                            "Actual y_true (cusecs)": curr_y_true,
+                            "Predicted y_pred (cusecs)": curr_preds,
+                        }).tail(180)
+                        fig_ts = go.Figure()
+                        fig_ts.add_trace(go.Scatter(
+                            x=df_plot["Date"],
+                            y=df_plot["Actual y_true (cusecs)"],
+                            name="Actual Next-Day Inflow (y_true)",
+                            mode="lines",
+                            line=dict(color="#1e293b", width=1.8),
+                        ))
+                        fig_ts.add_trace(go.Scatter(
+                            x=df_plot["Date"],
+                            y=df_plot["Predicted y_pred (cusecs)"],
+                            name="v2 Predicted Inflow (y_pred)",
+                            mode="lines",
+                            line=dict(color="#ef4444" if con_drift else "#0ea5e9", width=1.8, dash="dot"),
+                        ))
+                        fig_ts.update_layout(
+                            title="Actual (y_true) vs. Predicted (y_pred) — Recent Window",
+                            xaxis_title="Date",
+                            yaxis_title="Inflow (cusecs)",
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                            height=380,
+                            margin=dict(l=30, r=20, t=60, b=40),
+                        )
+                        st.plotly_chart(fig_ts, use_container_width=True)
+
+            with viz_subtab2:
+                if REPORT_HTML_PATH.exists():
+                    try:
+                        html_content = REPORT_HTML_PATH.read_text(encoding="utf-8")
+                        components.html(html_content, height=850, scrolling=True)
+                    except Exception as exc:
+                        st.warning(f"Could not render Evidently HTML report: {exc}")
+                else:
+                    st.info("Click 'Run Full Evidently Drift & Governance Check' to generate `reports/latest_drift_report.html`.")
+
+        # d) Model Versioning & Comparison (v1 vs v2)
+        st.markdown("---")
+        st.markdown("#### 4. Model Versioning, Provenance & Rollback Comparison (v1 vs. v2)")
+        if REGISTRY_PATH.exists():
+            try:
+                reg_data = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                models_list = reg_data.get("registered_models") or list(reg_data.get("models", {}).values())
+                reg_rows = []
+                for m in models_list:
+                    m_metrics = m.get("test_metrics") or m.get("metrics", {}).get("test", {})
+                    reg_rows.append({
+                        "Version": m.get("model_version"),
+                        "Model Name": m.get("model_name"),
+                        "Status": m.get("status"),
+                        "Features": m.get("feature_count"),
+                        "Test RMSE (cfs)": f"{m_metrics.get('rmse', 0.0):,.2f}",
+                        "Test MAE (cfs)": f"{m_metrics.get('mae', 0.0):,.2f}",
+                        "Test R²": f"{m_metrics.get('r2', 0.0):.4f}",
+                        "Commit": m.get("git_commit") or reg_data.get("git_commit", "N/A"),
+                        "SHA-256 (Full Prefix)": str(m.get("sha256", ""))[:16] + "...",
+                        "Artifact Path": m.get("artifact_path"),
+                    })
+                safe_dataframe(pd.DataFrame(reg_rows), use_container_width=True, hide_index=True)
+                st.info(
+                    "🔄 **Safe Rollback & Auditability:** Maintaining **v1** (`19` dam-only features, Staging fallback) alongside "
+                    "**v2** (`27` dam + catchment rainfall features, Production) guarantees instant rollback to `v1` if upstream "
+                    "rainfall stations experience telemetry outages, while SHA-256 hashes ensure cryptographic artifact provenance."
+                )
+            except Exception as exc:
+                st.warning(f"Could not read `models/model_registry.json`: {exc}")
+
+        # e) Logging, Retraining Trigger & Governance / Model Card
+        st.markdown("---")
+        st.markdown("#### 5. Governance, Model Card & Audit Logs")
+        mc_col1, mc_col2 = st.columns(2)
+        with mc_col1:
+            st.markdown(
+                """
+                **📋 Production Model Card (`KRS_Dam_Inflow_Rainfall_Enhanced v2`):**
+                - **Intended Use:** Academic / operational decision-support for 1-day-ahead inflow forecasting at Krishna Raja Sagara (KRS) Dam.
+                - **Training Span:** 1990–2022 (`12,035` days), Validation 2023–2024 (`731` days), Test 2025 (`365` days, RMSE `5,934.02` cfs, $R^2 = 0.7238$).
+                - **Known Limitations:** Relies on cutoff-safe $t-1$ upstream catchment rainfall coverage; forecast uncertainty widens during extreme monsoon cloudbursts.
+                - **KRS Dam Domain Guardrail:** *Predictive errors, water-balance residuals, or sensor anomalies flag telemetry/hydrological shifts and NEVER independently prove physical dam leakage or structural failure.*
+                """
+            )
+        with mc_col2:
+            st.markdown(
+                """
+                **🛡️ Human-in-the-Loop Retraining Trigger Policy:**
+                - **Automatic Alerting:** Any Input Drift (`>=35%` features), Output Prediction Drift, or Concept Drift (`RMSE > 1.25x` baseline) automatically records `ALERT_LOGGED_HUMAN_REVIEW_REQUIRED`.
+                - **No Blind Auto-Retraining:** Automated model retraining in production is strictly prohibited without hydrologist & MLOps inspection to avoid fitting transient gauge errors or uncalibrated extremes.
+                - **Cryptographic Gate:** SHA-256 integrity is verified before every monitoring inference batch.
+                """
+            )
+
+        log_col1, log_col2 = st.columns(2)
+        with log_col1:
+            st.markdown("**📈 Drift History (`reports/drift_history.csv`)**")
+            if DRIFT_HISTORY_PATH.exists():
+                try:
+                    hist_text = DRIFT_HISTORY_PATH.read_text(encoding="utf-8")
+                    df_hist_view = pd.read_csv(DRIFT_HISTORY_PATH)
+                    safe_dataframe(df_hist_view.tail(15).iloc[::-1], use_container_width=True, hide_index=True)
+                    st.download_button(
+                        "⬇️ Download drift_history.csv",
+                        data=hist_text,
+                        file_name="drift_history.csv",
+                        mime="text/csv",
+                        key="tab9_dl_history_csv",
+                    )
+                except Exception as exc:
+                    st.caption(f"Could not read drift history: {exc}")
+
+        with log_col2:
+            st.markdown("**📜 Governance Audit Trail (`reports/audit_log.jsonl`)**")
+            if AUDIT_LOG_PATH.exists():
+                try:
+                    audit_text = AUDIT_LOG_PATH.read_text(encoding="utf-8")
+                    lines = [line for line in audit_text.strip().splitlines() if line.strip()]
+                    parsed = [json.loads(line) for line in lines[-15:]]
+                    parsed.reverse()
+                    audit_df = pd.DataFrame([
+                        {
+                            "Timestamp (UTC)": item.get("timestamp_utc"),
+                            "Batch": item.get("batch_name"),
+                            "Input Drift": item.get("input_drift_detected", item.get("dataset_drift")),
+                            "Output Drift": item.get("output_drift_detected", False),
+                            "Concept Drift": item.get("concept_drift_detected", False),
+                            "v2 RMSE": item.get("current_rmse", item.get("v2_metrics", {}).get("rmse")),
+                            "SHA-256 OK": item.get("sha256_verified", item.get("governance", {}).get("model_integrity_verified")),
+                            "Governance Action": item.get("governance_action", "LOGGED"),
+                        }
+                        for item in parsed
+                    ])
+                    safe_dataframe(audit_df, use_container_width=True, hide_index=True)
+                    st.download_button(
+                        "⬇️ Download audit_log.jsonl",
+                        data=audit_text,
+                        file_name="audit_log.jsonl",
+                        mime="application/json",
+                        key="tab9_dl_audit_jsonl",
+                    )
+                except Exception as exc:
+                    st.caption(f"Could not read audit log: {exc}")
 
 if __name__ == "__main__":
     main()

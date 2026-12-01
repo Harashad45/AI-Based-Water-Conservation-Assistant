@@ -1,0 +1,245 @@
+{
+  "registry_name": "KRS Dam Inflow Forecasting Model Registry",
+  "active_production_version": "v2",
+  "last_updated_utc": "2026-11-30T21:30:00Z",
+  "git_commit": "4b0a83e",
+  "versioning_rationale": "Model versioning establishes immutable, auditable checkpoints between operational releases. For the KRS Dam hydrological forecasting system, maintaining both Baseline v1 (dam-only) and Production v2 (catchment rainfall) enables: 1) Safe fallback / rollback to v1 if upstream telemetry or rainfall station APIs suffer outages; 2) Direct regression tracking to ensure new features improve explanatory variance without introducing silent drift; and 3) Governance compliance ensuring water resource decisions are backed by verifiable model provenance.",
+  "models": {
+    "v1": {
+      "model_version": "v1",
+      "model_name": "KRS_Dam_Inflow_Baseline",
+      "architecture": "Dam-Only Random Forest Pipeline",
+      "artifact_path": "models/inflow_forecaster.joblib",
+      "sha256": "bad54cbd9331e0c5b38fba4d06a7d9dab5c1c056fd6c1246b125c8a9f67d1676",
+      "status": "Staging / Archived Baseline",
+      "is_active_production": false,
+      "feature_count": 19,
+      "features": [
+        "inflow_lag_1",
+        "inflow_lag_2",
+        "inflow_lag_3",
+        "inflow_lag_7",
+        "inflow_lag_14",
+        "inflow_roll_mean_7",
+        "inflow_roll_std_7",
+        "inflow_roll_max_7",
+        "inflow_roll_mean_14",
+        "inflow_roll_mean_30",
+        "storage_lag_1",
+        "storage_lag_7",
+        "outflow_lag_1",
+        "outflow_lag_7",
+        "month",
+        "day_of_year",
+        "is_monsoon",
+        "sin_day_of_year",
+        "cos_day_of_year"
+      ],
+      "metrics": {
+        "validation": {
+          "mae": 2130.72,
+          "rmse": 7438.16,
+          "r2": 0.6417
+        },
+        "test": {
+          "mae": 2335.17,
+          "rmse": 5935.09,
+          "r2": 0.5899
+        }
+      },
+      "target": "target_inflow_next_day_cusecs",
+      "framework": "scikit-learn 1.5.2 (Pipeline: SimpleImputer -> RandomForestRegressor)"
+    },
+    "v2": {
+      "model_version": "v2",
+      "model_name": "KRS_Dam_Inflow_Rainfall_Enhanced",
+      "architecture": "Catchment Rainfall-Enhanced Tuned Random Forest Pipeline",
+      "artifact_path": "models/rainfall_enhanced/rainfall_tuned_random_forest_v1.joblib",
+      "sha256": "24f225e9bcb71d98eb4ad2a24ba64baba25be66f18946d14913a04366f381236",
+      "status": "Production",
+      "is_active_production": true,
+      "feature_count": 27,
+      "features": [
+        "inflow_lag_1",
+        "inflow_lag_2",
+        "inflow_lag_3",
+        "inflow_lag_7",
+        "inflow_lag_14",
+        "inflow_roll_mean_7",
+        "inflow_roll_std_7",
+        "inflow_roll_max_7",
+        "inflow_roll_mean_14",
+        "inflow_roll_mean_30",
+        "storage_lag_1",
+        "storage_lag_7",
+        "outflow_lag_1",
+        "outflow_lag_7",
+        "month",
+        "day_of_year",
+        "is_monsoon",
+        "sin_day_of_year",
+        "cos_day_of_year",
+        "rainfall_mm_lag_1",
+        "rainfall_mm_sum_3d",
+        "rainfall_mm_sum_7d",
+        "rainfall_stations_reporting_lag_1",
+        "rainfall_station_coverage_lag_1",
+        "rainfall_lag_1_available",
+        "rainfall_window_3d_complete",
+        "rainfall_window_7d_complete"
+      ],
+      "metrics": {
+        "validation": {
+          "mae": 1692.18,
+          "rmse": 5782.88,
+          "r2": 0.7834
+        },
+        "test": {
+          "mae": 2601.25,
+          "rmse": 5934.02,
+          "r2": 0.7238
+        }
+      },
+      "target": "target_inflow_next_day_cusecs",
+      "framework": "scikit-learn 1.5.2 (Pipeline: SimpleImputer -> RandomForestRegressor)"
+    }
+  },
+  "candidate_experiments": {
+    "persistence": {
+      "name": "Persistence",
+      "artifact_path": "models/rainfall_enhanced/rainfall_persistence_v1.joblib",
+      "test_rmse": 8611.8,
+      "test_r2": 0.4183
+    },
+    "moving_average": {
+      "name": "7-Day Moving Average",
+      "artifact_path": "models/rainfall_enhanced/rainfall_7day_moving_average_v1.joblib",
+      "test_rmse": 9318.67,
+      "test_r2": 0.3189
+    },
+    "seasonal_naive": {
+      "name": "Seasonal Naive",
+      "artifact_path": "models/rainfall_enhanced/rainfall_seasonal_naive_v1.joblib",
+      "test_rmse": 10917.42,
+      "test_r2": 0.0652
+    },
+    "ridge_regression": {
+      "name": "Ridge Regression",
+      "artifact_path": "models/rainfall_enhanced/rainfall_ridge_regression_v1.joblib",
+      "test_rmse": 6567.14,
+      "test_r2": 0.6617
+    },
+    "random_forest": {
+      "name": "Random Forest",
+      "artifact_path": "models/rainfall_enhanced/rainfall_random_forest_v1.joblib",
+      "test_rmse": 6344.82,
+      "test_r2": 0.6843
+    },
+    "histgradientboosting": {
+      "name": "HistGradientBoosting",
+      "artifact_path": "models/rainfall_enhanced/rainfall_histgradientboosting_v1.joblib",
+      "test_rmse": 6091.76,
+      "test_r2": 0.7089
+    }
+  },
+  "registered_models": [
+    {
+      "model_version": "v1",
+      "model_name": "KRS_Dam_Inflow_Baseline",
+      "architecture": "Dam-Only Random Forest Pipeline",
+      "artifact_path": "models/inflow_forecaster.joblib",
+      "sha256": "bad54cbd9331e0c5b38fba4d06a7d9dab5c1c056fd6c1246b125c8a9f67d1676",
+      "status": "Staging / Archived Baseline",
+      "is_active_production": false,
+      "feature_count": 19,
+      "features": [
+        "inflow_lag_1",
+        "inflow_lag_2",
+        "inflow_lag_3",
+        "inflow_lag_7",
+        "inflow_lag_14",
+        "inflow_roll_mean_7",
+        "inflow_roll_std_7",
+        "inflow_roll_max_7",
+        "inflow_roll_mean_14",
+        "inflow_roll_mean_30",
+        "storage_lag_1",
+        "storage_lag_7",
+        "outflow_lag_1",
+        "outflow_lag_7",
+        "month",
+        "day_of_year",
+        "is_monsoon",
+        "sin_day_of_year",
+        "cos_day_of_year"
+      ],
+      "metrics": {
+        "validation": {
+          "mae": 2130.72,
+          "rmse": 7438.16,
+          "r2": 0.6417
+        },
+        "test": {
+          "mae": 2335.17,
+          "rmse": 5935.09,
+          "r2": 0.5899
+        }
+      },
+      "target": "target_inflow_next_day_cusecs",
+      "framework": "scikit-learn 1.5.2 (Pipeline: SimpleImputer -> RandomForestRegressor)"
+    },
+    {
+      "model_version": "v2",
+      "model_name": "KRS_Dam_Inflow_Rainfall_Enhanced",
+      "architecture": "Catchment Rainfall-Enhanced Tuned Random Forest Pipeline",
+      "artifact_path": "models/rainfall_enhanced/rainfall_tuned_random_forest_v1.joblib",
+      "sha256": "24f225e9bcb71d98eb4ad2a24ba64baba25be66f18946d14913a04366f381236",
+      "status": "Production",
+      "is_active_production": true,
+      "feature_count": 27,
+      "features": [
+        "inflow_lag_1",
+        "inflow_lag_2",
+        "inflow_lag_3",
+        "inflow_lag_7",
+        "inflow_lag_14",
+        "inflow_roll_mean_7",
+        "inflow_roll_std_7",
+        "inflow_roll_max_7",
+        "inflow_roll_mean_14",
+        "inflow_roll_mean_30",
+        "storage_lag_1",
+        "storage_lag_7",
+        "outflow_lag_1",
+        "outflow_lag_7",
+        "month",
+        "day_of_year",
+        "is_monsoon",
+        "sin_day_of_year",
+        "cos_day_of_year",
+        "rainfall_mm_lag_1",
+        "rainfall_mm_sum_3d",
+        "rainfall_mm_sum_7d",
+        "rainfall_stations_reporting_lag_1",
+        "rainfall_station_coverage_lag_1",
+        "rainfall_lag_1_available",
+        "rainfall_window_3d_complete",
+        "rainfall_window_7d_complete"
+      ],
+      "metrics": {
+        "validation": {
+          "mae": 1692.18,
+          "rmse": 5782.88,
+          "r2": 0.7834
+        },
+        "test": {
+          "mae": 2601.25,
+          "rmse": 5934.02,
+          "r2": 0.7238
+        }
+      },
+      "target": "target_inflow_next_day_cusecs",
+      "framework": "scikit-learn 1.5.2 (Pipeline: SimpleImputer -> RandomForestRegressor)"
+    }
+  ]
+}
