@@ -2020,6 +2020,28 @@ def main() -> None:
                 """
             )
 
+        with st.expander("📄 View Standardized Skops Model Card (HTML)", expanded=False):
+            model_card_path = str(PROJECT_ROOT / "reports" / "model_card_v2.html")
+            if os.path.exists(model_card_path):
+                try:
+                    with open(model_card_path, "r", encoding="utf-8") as mc_file:
+                        model_card_html = mc_file.read()
+                    components.html(model_card_html, height=650, scrolling=True)
+                    st.download_button(
+                        "⬇️ Download model_card_v2.html",
+                        data=model_card_html,
+                        file_name="model_card_v2.html",
+                        mime="text/html",
+                        key="tab9_dl_model_card_html",
+                    )
+                except Exception as exc:
+                    st.warning(f"Could not load standardized Skops Model Card HTML: {exc}")
+            else:
+                st.info(
+                    "Standardized Model Card (`reports/model_card_v2.html`) not found. "
+                    "Run `python src/generate_model_card.py` to generate it."
+                )
+
         log_col1, log_col2 = st.columns(2)
         with log_col1:
             st.markdown("**📈 Drift History (`reports/drift_history.csv`)**")

@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KRS Dam v2 Skops Model Card</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --surface: #f8fafc;
+      --accent: #1d4ed8;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--fg);
+      background: var(--bg);
+      line-height: 1.6;
+      margin: 0;
+      padding: 24px 28px;
+      max-width: 1080px;
+    }
+    .card-banner {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--accent);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 20px;
+    }
+    .card-banner h1 {
+      margin: 0 0 6px 0;
+      font-size: 1.4rem;
+      border: none;
+      padding: 0;
+    }
+    .card-banner .meta {
+      font-size: 0.86rem;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    h1, h2, h3, h4 {
+      color: #0f172a;
+      margin-top: 1.4em;
+      margin-bottom: 0.5em;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    pre {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 12px 14px;
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 14px 0;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      text-align: left;
+    }
+    th {
+      background: var(--surface);
+      font-weight: 600;
+    }
+    tr:nth-child(even) td {
+      background: #fcfdff;
+    }
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin: 10px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    blockquote {
+      background: var(--warn-bg);
+      border-left: 4px solid var(--warn-border);
+      margin: 12px 0;
+      padding: 10px 14px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card-banner">
+    <h1>Standardized Skops Model Card — KRS Dam Inflow Forecasting (v2)</h1>
+    <div class="meta">
+      <strong>Registry Model:</strong> <code>KRS_Dam_Inflow_Rainfall_Enhanced (v2)</code> &middot;
+      <strong>Status:</strong> Production &middot;
+      <strong>Artifact SHA-256:</strong> <code>24f225e9bcb71d98eb4ad2a24ba64baba25be66f18946d14913a04366f381236</code>
+    </div>
+  </div>
+  <h1>Model description</h1>
+<p><strong>KRS_Dam_Inflow_Rainfall_Enhanced (<code>v2</code>)</strong> is a scikit-learn <code>Pipeline</code> (<code>SimpleImputer(strategy='median')</code> -&gt; <code>RandomForestRegressor</code>) trained to forecast 1-day-ahead river inflow (<code>target_inflow_next_day_cusecs</code>, in cusecs) for Krishna Raja Sagara (KRS) Dam in the Cauvery Basin, Karnataka, India.</p>
+<ul>
+<li><strong>Registry Status:</strong> <code>Production</code> (<code>is_active_production=True</code>)</li>
+<li><strong>Artifact Path:</strong> <code>models/rainfall_enhanced/rainfall_tuned_random_forest_v1.joblib</code></li>
+<li><strong>Artifact SHA-256 (Disk):</strong> <code>24f225e9bcb71d98eb4ad2a24ba64baba25be66f18946d14913a04366f381236</code></li>
+<li><strong>Artifact SHA-256 (Registry):</strong> <code>24f225e9bcb71d98eb4ad2a24ba64baba25be66f18946d14913a04366f381236</code> (Verified Match: <code>True</code>)</li>
+<li><strong>Framework:</strong> <code>scikit-learn 1.5.2 (Pipeline: SimpleImputer -&gt; RandomForestRegressor)</code></li>
+<li><strong>Registry Commit / Updated UTC:</strong> <code>4b0a83e</code> / <code>2026-11-30T21:30:00Z</code></li>
+<li><strong>Feature Count:</strong> <code>27</code> backward-looking features (19 dam lag/rolling/calendar signals + 8 catchment rainfall signals)</li>
+</ul>
+<h2>Intended uses &amp; limitations</h2>
+<h3>Intended Use</h3>
+<p>Academic and operational <strong>decision-support</strong> for <strong>1-day-ahead inflow forecasting</strong> at KRS Dam. It augments historical reservoir gauging (<code>v1</code>, 19 features) with upstream catchment rainfall telemetry (8 features across Kodagu / Hassan / Mandya stations) while preserving <code>v1</code> (<code>models/inflow_forecaster.joblib</code>) as a staged rollback if rainfall telemetry is unavailable.</p>
+<h3>Out-of-Scope &amp; Limitations</h3>
+<ul>
+<li><strong>Not for Automated Gate Control:</strong> Outputs must never drive automated spillway gate dispatch or official flood warnings without hydrologist review.</li>
+<li><strong>Upstream Telemetry Dependency:</strong> Forecast quality degrades when <code>t-1</code> catchment rainfall station coverage drops.</li>
+<li><strong>Extreme Monsoon Uncertainty:</strong> Variance widens during rare extreme cloudbursts beyond historical training quantiles.</li>
+</ul>
+<h3>KRS Dam Domain Safety Guardrail</h3>
+<blockquote>
+<p><strong>CRITICAL DOMAIN GUARDRAIL:</strong> Forecast residuals, water-balance discrepancies, and statistical anomalies flag <strong>water-balance or sensor/telemetry shifts</strong> and <strong>NEVER independently prove physical dam leakage</strong> or structural failure.</p>
+</blockquote>
+<h3>Human-in-the-Loop Retraining Trigger Policy</h3>
+<ul>
+<li><strong>Monitoring Triggers:</strong> Evidently AI 3-pillar monitoring checks Input Data Drift (<code>&gt;=35%</code> features shifted via Wasserstein), Output Prediction Drift (<code>y_pred</code> Wasserstein), and Concept Drift (<code>RMSE &gt; 1.25x</code> verified baseline).</li>
+<li><strong>Governance Action:</strong> Any breach automatically logs <code>ALERT_LOGGED_HUMAN_REVIEW_REQUIRED</code> to <code>reports/drift_history.csv</code> and <code>reports/audit_log.jsonl</code>.</li>
+<li><strong>No Blind Auto-Retraining:</strong> Automated production retraining is strictly prohibited; a qualified hydrologist and MLOps engineer must review drift alerts before promoting any new model.</li>
+</ul>
+<h2>Training Procedure</h2>
+<h3>Data Provenance &amp; Chronological Splits</h3>
+<p>All splits are strictly chronological (zero random shuffling, zero future target leakage) derived from <code>data/interim/krs_dam_rainfall_merged.csv</code>:</p>
+<ul>
+<li><strong>Training Split (1990–2022):</strong> <code>12,035</code> daily observations (<code>1990-01-02</code> to <code>2022-12-31</code>)</li>
+<li><strong>Validation Split (2023–2024):</strong> <code>731</code> daily observations (<code>2023-01-01</code> to <code>2024-12-31</code>)</li>
+<li><strong>Held-Out Test Split (2025):</strong> <code>365</code> daily observations (<code>2025-01-01</code> to <code>2025-12-31</code>)</li>
+</ul>
+<h3>Feature Engineering (27 Backward-Looking Features)</h3>
+<p><code>inflow_lag_1</code>, <code>inflow_lag_2</code>, <code>inflow_lag_3</code>, <code>inflow_lag_7</code>, <code>inflow_lag_14</code>, <code>inflow_roll_mean_7</code>, <code>inflow_roll_std_7</code>, <code>inflow_roll_max_7</code>, <code>inflow_roll_mean_14</code>, <code>inflow_roll_mean_30</code>, <code>storage_lag_1</code>, <code>storage_lag_7</code>, <code>outflow_lag_1</code>, <code>outflow_lag_7</code>, <code>month</code>, <code>day_of_year</code>, <code>is_monsoon</code>, <code>sin_day_of_year</code>, <code>cos_day_of_year</code>, <code>rainfall_mm_lag_1</code>, <code>rainfall_mm_sum_3d</code>, <code>rainfall_mm_sum_7d</code>, <code>rainfall_stations_reporting_lag_1</code>, <code>rainfall_station_coverage_lag_1</code>, <code>rainfall_lag_1_available</code>, <code>rainfall_window_3d_complete</code>, <code>rainfall_window_7d_complete</code></p>
+<h3>Hyperparameters</h3>
+<details>
+<summary> Click to expand </summary>
+<table>
+<thead>
+<tr>
+<th style="text-align:center">Hyperparameter</th>
+<th style="text-align:center">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">memory</td>
+<td style="text-align:center">None</td>
+</tr>
+<tr>
+<td style="text-align:center">steps</td>
+<td style="text-align:center">[('imputer', SimpleImputer(strategy='median')), ('regressor', RandomForestRegressor(max_depth=10, max_features=0.7, min_samples_leaf=4,<br />                      n_jobs=-1, random_state=42))]</td>
+</tr>
+<tr>
+<td style="text-align:center">verbose</td>
+<td style="text-align:center">False</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer</td>
+<td style="text-align:center">SimpleImputer(strategy='median')</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor</td>
+<td style="text-align:center">RandomForestRegressor(max_depth=10, max_features=0.7, min_samples_leaf=4,<br />                      n_jobs=-1, random_state=42)</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer__add_indicator</td>
+<td style="text-align:center">False</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer__copy</td>
+<td style="text-align:center">True</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer__fill_value</td>
+<td style="text-align:center">None</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer__keep_empty_features</td>
+<td style="text-align:center">False</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer__missing_values</td>
+<td style="text-align:center">nan</td>
+</tr>
+<tr>
+<td style="text-align:center">imputer__strategy</td>
+<td style="text-align:center">median</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__bootstrap</td>
+<td style="text-align:center">True</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__ccp_alpha</td>
+<td style="text-align:center">0.0</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__criterion</td>
+<td style="text-align:center">squared_error</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__max_depth</td>
+<td style="text-align:center">10</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__max_features</td>
+<td style="text-align:center">0.7</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__max_leaf_nodes</td>
+<td style="text-align:center">None</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__max_samples</td>
+<td style="text-align:center">None</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__min_impurity_decrease</td>
+<td style="text-align:center">0.0</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__min_samples_leaf</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__min_samples_split</td>
+<td style="text-align:center">2</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__min_weight_fraction_leaf</td>
+<td style="text-align:center">0.0</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__monotonic_cst</td>
+<td style="text-align:center">None</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__n_estimators</td>
+<td style="text-align:center">100</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__n_jobs</td>
+<td style="text-align:center">-1</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__oob_score</td>
+<td style="text-align:center">False</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__random_state</td>
+<td style="text-align:center">42</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__verbose</td>
+<td style="text-align:center">0</td>
+</tr>
+<tr>
+<td style="text-align:center">regressor__warm_start</td>
+<td style="text-align:center">False</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h3>Model Plot</h3>
+<style>#sk-container-id-1 {/* Definition of color scheme common for light and dark mode */--sklearn-color-text: black;--sklearn-color-line: gray;/* Definition of color scheme for unfitted estimators */--sklearn-color-unfitted-level-0: #fff5e6;--sklearn-color-unfitted-level-1: #f6e4d2;--sklearn-color-unfitted-level-2: #ffe0b3;--sklearn-color-unfitted-level-3: chocolate;/* Definition of color scheme for fitted estimators */--sklearn-color-fitted-level-0: #f0f8ff;--sklearn-color-fitted-level-1: #d4ebff;--sklearn-color-fitted-level-2: #b3dbfd;--sklearn-color-fitted-level-3: cornflowerblue;/* Specific color for light theme */--sklearn-color-text-on-default-background: var(--sg-text-color, var(--theme-code-foreground, var(--jp-content-font-color1, black)));--sklearn-color-background: var(--sg-background-color, var(--theme-background, var(--jp-layout-color0, white)));--sklearn-color-border-box: var(--sg-text-color, var(--theme-code-foreground, var(--jp-content-font-color1, black)));--sklearn-color-icon: #696969;@media (prefers-color-scheme: dark) {/* Redefinition of color scheme for dark theme */--sklearn-color-text-on-default-background: var(--sg-text-color, var(--theme-code-foreground, var(--jp-content-font-color1, white)));--sklearn-color-background: var(--sg-background-color, var(--theme-background, var(--jp-layout-color0, #111)));--sklearn-color-border-box: var(--sg-text-color, var(--theme-code-foreground, var(--jp-content-font-color1, white)));--sklearn-color-icon: #878787;}
+}#sk-container-id-1 {color: var(--sklearn-color-text);
+}#sk-container-id-1 pre {padding: 0;
+}#sk-container-id-1 input.sk-hidden--visually {border: 0;clip: rect(1px 1px 1px 1px);clip: rect(1px, 1px, 1px, 1px);height: 1px;margin: -1px;overflow: hidden;padding: 0;position: absolute;width: 1px;
+}#sk-container-id-1 div.sk-dashed-wrapped {border: 1px dashed var(--sklearn-color-line);margin: 0 0.4em 0.5em 0.4em;box-sizing: border-box;padding-bottom: 0.4em;background-color: var(--sklearn-color-background);
+}#sk-container-id-1 div.sk-container {/* jupyter's `normalize.less` sets `[hidden] { display: none; }`but bootstrap.min.css set `[hidden] { display: none !important; }`so we also need the `!important` here to be able to override thedefault hidden behavior on the sphinx rendered scikit-learn.org.See: https://github.com/scikit-learn/scikit-learn/issues/21755 */display: inline-block !important;position: relative;
+}#sk-container-id-1 div.sk-text-repr-fallback {display: none;
+}div.sk-parallel-item,
+div.sk-serial,
+div.sk-item {/* draw centered vertical line to link estimators */background-image: linear-gradient(var(--sklearn-color-text-on-default-background), var(--sklearn-color-text-on-default-background));background-size: 2px 100%;background-repeat: no-repeat;background-position: center center;
+}/* Parallel-specific style estimator block */#sk-container-id-1 div.sk-parallel-item::after {content: "";width: 100%;border-bottom: 2px solid var(--sklearn-color-text-on-default-background);flex-grow: 1;
+}#sk-container-id-1 div.sk-parallel {display: flex;align-items: stretch;justify-content: center;background-color: var(--sklearn-color-background);position: relative;
+}#sk-container-id-1 div.sk-parallel-item {display: flex;flex-direction: column;
+}#sk-container-id-1 div.sk-parallel-item:first-child::after {align-self: flex-end;width: 50%;
+}#sk-container-id-1 div.sk-parallel-item:last-child::after {align-self: flex-start;width: 50%;
+}#sk-container-id-1 div.sk-parallel-item:only-child::after {width: 0;
+}/* Serial-specific style estimator block */#sk-container-id-1 div.sk-serial {display: flex;flex-direction: column;align-items: center;background-color: var(--sklearn-color-background);padding-right: 1em;padding-left: 1em;
+}/* Toggleable style: style used for estimator/Pipeline/ColumnTransformer box that is
+clickable and can be expanded/collapsed.
+- Pipeline and ColumnTransformer use this feature and define the default style
+- Estimators will overwrite some part of the style using the `sk-estimator` class
+*//* Pipeline and ColumnTransformer style (default) */#sk-container-id-1 div.sk-toggleable {/* Default theme specific background. It is overwritten whether we have aspecific estimator or a Pipeline/ColumnTransformer */background-color: var(--sklearn-color-background);
+}/* Toggleable label */
+#sk-container-id-1 label.sk-toggleable__label {cursor: pointer;display: block;width: 100%;margin-bottom: 0;padding: 0.5em;box-sizing: border-box;text-align: center;
+}#sk-container-id-1 label.sk-toggleable__label-arrow:before {/* Arrow on the left of the label */content: "▸";float: left;margin-right: 0.25em;color: var(--sklearn-color-icon);
+}#sk-container-id-1 label.sk-toggleable__label-arrow:hover:before {color: var(--sklearn-color-text);
+}/* Toggleable content - dropdown */#sk-container-id-1 div.sk-toggleable__content {max-height: 0;max-width: 0;overflow: hidden;text-align: left;/* unfitted */background-color: var(--sklearn-color-unfitted-level-0);
+}#sk-container-id-1 div.sk-toggleable__content.fitted {/* fitted */background-color: var(--sklearn-color-fitted-level-0);
+}#sk-container-id-1 div.sk-toggleable__content pre {margin: 0.2em;border-radius: 0.25em;color: var(--sklearn-color-text);/* unfitted */background-color: var(--sklearn-color-unfitted-level-0);
+}#sk-container-id-1 div.sk-toggleable__content.fitted pre {/* unfitted */background-color: var(--sklearn-color-fitted-level-0);
+}#sk-container-id-1 input.sk-toggleable__control:checked~div.sk-toggleable__content {/* Expand drop-down */max-height: 200px;max-width: 100%;overflow: auto;
+}#sk-container-id-1 input.sk-toggleable__control:checked~label.sk-toggleable__label-arrow:before {content: "▾";
+}/* Pipeline/ColumnTransformer-specific style */#sk-container-id-1 div.sk-label input.sk-toggleable__control:checked~label.sk-toggleable__label {color: var(--sklearn-color-text);background-color: var(--sklearn-color-unfitted-level-2);
+}#sk-container-id-1 div.sk-label.fitted input.sk-toggleable__control:checked~label.sk-toggleable__label {background-color: var(--sklearn-color-fitted-level-2);
+}/* Estimator-specific style *//* Colorize estimator box */
+#sk-container-id-1 div.sk-estimator input.sk-toggleable__control:checked~label.sk-toggleable__label {/* unfitted */background-color: var(--sklearn-color-unfitted-level-2);
+}#sk-container-id-1 div.sk-estimator.fitted input.sk-toggleable__control:checked~label.sk-toggleable__label {/* fitted */background-color: var(--sklearn-color-fitted-level-2);
+}#sk-container-id-1 div.sk-label label.sk-toggleable__label,
+#sk-container-id-1 div.sk-label label {/* The background is the default theme color */color: var(--sklearn-color-text-on-default-background);
+}/* On hover, darken the color of the background */
+#sk-container-id-1 div.sk-label:hover label.sk-toggleable__label {color: var(--sklearn-color-text);background-color: var(--sklearn-color-unfitted-level-2);
+}/* Label box, darken color on hover, fitted */
+#sk-container-id-1 div.sk-label.fitted:hover label.sk-toggleable__label.fitted {color: var(--sklearn-color-text);background-color: var(--sklearn-color-fitted-level-2);
+}/* Estimator label */#sk-container-id-1 div.sk-label label {font-family: monospace;font-weight: bold;display: inline-block;line-height: 1.2em;
+}#sk-container-id-1 div.sk-label-container {text-align: center;
+}/* Estimator-specific */
+#sk-container-id-1 div.sk-estimator {font-family: monospace;border: 1px dotted var(--sklearn-color-border-box);border-radius: 0.25em;box-sizing: border-box;margin-bottom: 0.5em;/* unfitted */background-color: var(--sklearn-color-unfitted-level-0);
+}#sk-container-id-1 div.sk-estimator.fitted {/* fitted */background-color: var(--sklearn-color-fitted-level-0);
+}/* on hover */
+#sk-container-id-1 div.sk-estimator:hover {/* unfitted */background-color: var(--sklearn-color-unfitted-level-2);
+}#sk-container-id-1 div.sk-estimator.fitted:hover {/* fitted */background-color: var(--sklearn-color-fitted-level-2);
+}/* Specification for estimator info (e.g. "i" and "?") *//* Common style for "i" and "?" */.sk-estimator-doc-link,
+a:link.sk-estimator-doc-link,
+a:visited.sk-estimator-doc-link {float: right;font-size: smaller;line-height: 1em;font-family: monospace;background-color: var(--sklearn-color-background);border-radius: 1em;height: 1em;width: 1em;text-decoration: none !important;margin-left: 1ex;/* unfitted */border: var(--sklearn-color-unfitted-level-1) 1pt solid;color: var(--sklearn-color-unfitted-level-1);
+}.sk-estimator-doc-link.fitted,
+a:link.sk-estimator-doc-link.fitted,
+a:visited.sk-estimator-doc-link.fitted {/* fitted */border: var(--sklearn-color-fitted-level-1) 1pt solid;color: var(--sklearn-color-fitted-level-1);
+}/* On hover */
+div.sk-estimator:hover .sk-estimator-doc-link:hover,
+.sk-estimator-doc-link:hover,
+div.sk-label-container:hover .sk-estimator-doc-link:hover,
+.sk-estimator-doc-link:hover {/* unfitted */background-color: var(--sklearn-color-unfitted-level-3);color: var(--sklearn-color-background);text-decoration: none;
+}div.sk-estimator.fitted:hover .sk-estimator-doc-link.fitted:hover,
+.sk-estimator-doc-link.fitted:hover,
+div.sk-label-container:hover .sk-estimator-doc-link.fitted:hover,
+.sk-estimator-doc-link.fitted:hover {/* fitted */background-color: var(--sklearn-color-fitted-level-3);color: var(--sklearn-color-background);text-decoration: none;
+}/* Span, style for the box shown on hovering the info icon */
+.sk-estimator-doc-link span {display: none;z-index: 9999;position: relative;font-weight: normal;right: .2ex;padding: .5ex;margin: .5ex;width: min-content;min-width: 20ex;max-width: 50ex;color: var(--sklearn-color-text);box-shadow: 2pt 2pt 4pt #999;/* unfitted */background: var(--sklearn-color-unfitted-level-0);border: .5pt solid var(--sklearn-color-unfitted-level-3);
+}.sk-estimator-doc-link.fitted span {/* fitted */background: var(--sklearn-color-fitted-level-0);border: var(--sklearn-color-fitted-level-3);
+}.sk-estimator-doc-link:hover span {display: block;
+}/* "?"-specific style due to the `<a>` HTML tag */#sk-container-id-1 a.estimator_doc_link {float: right;font-size: 1rem;line-height: 1em;font-family: monospace;background-color: var(--sklearn-color-background);border-radius: 1rem;height: 1rem;width: 1rem;text-decoration: none;/* unfitted */color: var(--sklearn-color-unfitted-level-1);border: var(--sklearn-color-unfitted-level-1) 1pt solid;
+}#sk-container-id-1 a.estimator_doc_link.fitted {/* fitted */border: var(--sklearn-color-fitted-level-1) 1pt solid;color: var(--sklearn-color-fitted-level-1);
+}/* On hover */
+#sk-container-id-1 a.estimator_doc_link:hover {/* unfitted */background-color: var(--sklearn-color-unfitted-level-3);color: var(--sklearn-color-background);text-decoration: none;
+}#sk-container-id-1 a.estimator_doc_link.fitted:hover {/* fitted */background-color: var(--sklearn-color-fitted-level-3);
+}
+</style><div id="sk-container-id-1" class="sk-top-container"><div class="sk-text-repr-fallback"><pre>Pipeline(steps=[(&#x27;imputer&#x27;, SimpleImputer(strategy=&#x27;median&#x27;)),(&#x27;regressor&#x27;,RandomForestRegressor(max_depth=10, max_features=0.7,min_samples_leaf=4, n_jobs=-1,random_state=42))])</pre><b>In a Jupyter environment, please rerun this cell to show the HTML representation or trust the notebook. <br />On GitHub, the HTML representation is unable to render, please try loading this page with nbviewer.org.</b></div><div class="sk-container" hidden><div class="sk-item sk-dashed-wrapped"><div class="sk-label-container"><div class="sk-label fitted sk-toggleable"><input class="sk-toggleable__control sk-hidden--visually" id="sk-estimator-id-1" type="checkbox" ><label for="sk-estimator-id-1" class="sk-toggleable__label fitted sk-toggleable__label-arrow fitted">&nbsp;&nbsp;Pipeline<a class="sk-estimator-doc-link fitted" rel="noreferrer" target="_blank" href="https://scikit-learn.org/1.5/modules/generated/sklearn.pipeline.Pipeline.html">?<span>Documentation for Pipeline</span></a><span class="sk-estimator-doc-link fitted">i<span>Fitted</span></span></label><div class="sk-toggleable__content fitted"><pre>Pipeline(steps=[(&#x27;imputer&#x27;, SimpleImputer(strategy=&#x27;median&#x27;)),(&#x27;regressor&#x27;,RandomForestRegressor(max_depth=10, max_features=0.7,min_samples_leaf=4, n_jobs=-1,random_state=42))])</pre></div> </div></div><div class="sk-serial"><div class="sk-item"><div class="sk-estimator fitted sk-toggleable"><input class="sk-toggleable__control sk-hidden--visually" id="sk-estimator-id-2" type="checkbox" ><label for="sk-estimator-id-2" class="sk-toggleable__label fitted sk-toggleable__label-arrow fitted">&nbsp;SimpleImputer<a class="sk-estimator-doc-link fitted" rel="noreferrer" target="_blank" href="https://scikit-learn.org/1.5/modules/generated/sklearn.impute.SimpleImputer.html">?<span>Documentation for SimpleImputer</span></a></label><div class="sk-toggleable__content fitted"><pre>SimpleImputer(strategy=&#x27;median&#x27;)</pre></div> </div></div><div class="sk-item"><div class="sk-estimator fitted sk-toggleable"><input class="sk-toggleable__control sk-hidden--visually" id="sk-estimator-id-3" type="checkbox" ><label for="sk-estimator-id-3" class="sk-toggleable__label fitted sk-toggleable__label-arrow fitted">&nbsp;RandomForestRegressor<a class="sk-estimator-doc-link fitted" rel="noreferrer" target="_blank" href="https://scikit-learn.org/1.5/modules/generated/sklearn.ensemble.RandomForestRegressor.html">?<span>Documentation for RandomForestRegressor</span></a></label><div class="sk-toggleable__content fitted"><pre>RandomForestRegressor(max_depth=10, max_features=0.7, min_samples_leaf=4,n_jobs=-1, random_state=42)</pre></div> </div></div></div></div></div></div>
+<h2>Evaluation Results</h2>
+<p>Verified evaluation metrics from <code>reports/rainfall_enhanced_model_metrics.csv</code> and <code>models/model_registry.json</code> (<code>365</code> held-out 2025 test samples). Production <code>v2</code> achieves <strong>MAE: 2,601.25 cfs</strong>, <strong>RMSE: 5,934.02 cfs</strong>, and <strong>R2: 0.7238</strong>, outperforming the Persistence baseline (<code>RMSE: 8,611.80 cfs</code>, <code>R2: 0.4183</code>) and Baseline <code>v1</code> (<code>R2: 0.5899</code>).</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:center">Metric</th>
+<th style="text-align:center">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">Test MAE (cfs)</td>
+<td style="text-align:center">2601.25</td>
+</tr>
+<tr>
+<td style="text-align:center">Test RMSE (cfs)</td>
+<td style="text-align:center">5934.02</td>
+</tr>
+<tr>
+<td style="text-align:center">Test R2</td>
+<td style="text-align:center">0.7238</td>
+</tr>
+<tr>
+<td style="text-align:center">Validation MAE (cfs)</td>
+<td style="text-align:center">1692.18</td>
+</tr>
+<tr>
+<td style="text-align:center">Validation RMSE (cfs)</td>
+<td style="text-align:center">5782.88</td>
+</tr>
+<tr>
+<td style="text-align:center">Validation R2</td>
+<td style="text-align:center">0.7834</td>
+</tr>
+<tr>
+<td style="text-align:center">Persistence Baseline Test RMSE (cfs)</td>
+<td style="text-align:center">8611.80</td>
+</tr>
+<tr>
+<td style="text-align:center">Persistence Baseline Test R2</td>
+<td style="text-align:center">0.4183</td>
+</tr>
+</tbody>
+</table>
+<h3>Model description/Evaluation Results/Benchmark Comparison</h3>
+<p>Comparative Evaluation Metrics Table (Verified Held-Out Test &amp; Validation Splits)</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:center">Model / Split</th>
+<th style="text-align:center">MAE (cfs)</th>
+<th style="text-align:center">RMSE (cfs)</th>
+<th style="text-align:center">R2</th>
+<th style="text-align:center">Features</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">Production v2 (Test 2025, n=365)</td>
+<td style="text-align:center">2,601.25</td>
+<td style="text-align:center">5,934.02</td>
+<td style="text-align:center">0.7238</td>
+<td style="text-align:center">27</td>
+</tr>
+<tr>
+<td style="text-align:center">Production v2 (Validation 2023-2024, n=731)</td>
+<td style="text-align:center">1,692.18</td>
+<td style="text-align:center">5,782.88</td>
+<td style="text-align:center">0.7834</td>
+<td style="text-align:center">27</td>
+</tr>
+<tr>
+<td style="text-align:center">Baseline v1 Dam-Only (Test 2025)</td>
+<td style="text-align:center">2,335.17</td>
+<td style="text-align:center">5,935.09</td>
+<td style="text-align:center">0.5899</td>
+<td style="text-align:center">19</td>
+</tr>
+<tr>
+<td style="text-align:center">Persistence Baseline t-1 (Test 2025, n=365)</td>
+<td style="text-align:center">3,324.53</td>
+<td style="text-align:center">8,611.80</td>
+<td style="text-align:center">0.4183</td>
+<td style="text-align:center">1</td>
+</tr>
+</tbody>
+</table>
+<h1>How to Get Started with the Model</h1>
+<pre><code class="language-python">import joblib
+from src.models.predict import patch_sklearn_estimator
+
+model = patch_sklearn_estimator(
+    joblib.load('models/rainfall_enhanced/rainfall_tuned_random_forest_v1.joblib')
+)
+# Provide a DataFrame containing all 27 backward-looking features
+preds = model.predict(X_features_27)
+</code></pre>
+<h1>Model Card Authors</h1>
+<p>KRS Dam Water Conservation Assistant MLOps Team (Academic Research Prototype)</p>
+<h1>Model Card Contact</h1>
+<p>See project repository documentation (<code>README.md</code>) and <code>models/model_registry.json</code>.</p>
+<h1>Citation</h1>
+<p>KRS Dam Water Conservation Assistant — Catchment Rainfall-Enhanced Inflow Forecasting (<code>v2</code>), Registry Commit <code>4b0a83e</code>.</p>
+
+</body>
+</html>

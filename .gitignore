@@ -66,3 +66,4 @@ data/interim/krs_rainfall_candidates.csv
 !reports/drift_history.csv
 !reports/audit_log.jsonl
 !reports/latest_drift_report.html
+!reports/model_card_v2.html
